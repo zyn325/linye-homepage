@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseMove, routeCost, type Difficulty } from '../src/game/ai';
+import { chooseMove, immediateWinningMoves, routeCost, type Difficulty } from '../src/game/ai';
 import { lessons, lessonState } from '../src/game/tutorial';
 import { invitationCode } from '../src/game/invitation';
 import { emptyGame, legalMove, other, placeMove, type GameState, type Move, type RayStep } from '../src/game/rules';
@@ -50,7 +50,7 @@ test('all three levels take a legal immediate win and return no move after a res
   }
 });
 
-test('enclosure prevention still works with a full alternating move history', () => {
+test('enclosure defense does not expose an immediate defeat when the perimeter cannot safely be blocked', () => {
   let state = emptyGame();
   for (let i = 0; i < 6; i++) {
     state = placeMove(state, enclosure[i]);
@@ -59,7 +59,13 @@ test('enclosure prevention still works with a full alternating move history', ()
   const move = chooseMove(state, 'standard');
   assert.ok(move);
   const next = [...state.moves, move];
-  assert.ok(!legalMove(next, enclosure[6]) || routeCost([...next, enclosure[6]], 'blue') < 15);
+  assert.equal(immediateWinningMoves(next, 'red').length, 0);
+  // The blue mirrors on column 13 let red win immediately if blue occupies
+  // (5,13). Prefer keeping the game alive to blindly stopping the seal.
+  for (const orientation of ['/', '\\'] as const) {
+    const block: Move = { x: 5, y: 13, orientation, side: 'blue' };
+    assert.ok(immediateWinningMoves([...state.moves, block], 'red').length > 0);
+  }
 });
 
 test('each teaching task uses a legal move, and the final task demonstrates transmission and a win', () => {
