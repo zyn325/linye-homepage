@@ -164,3 +164,61 @@ test('leaderboard checks the signed-in move and counts distinct wins once across
   assert.deepEqual(ranked.self, { rank: 1, username: '玩家一', count: 2 });
   assert.deepEqual(ranked.rows, [ranked.self, { rank: 2, username: '玩家二', count: 1 }]);
 });
+
+test('three ranked attempts per puzzle across sessions, including retries, legacy clients and concurrent moves', async () => {
+  const f = fixture();
+  const credentials = { username: '独立解题', password };
+  const registered = await f.call('register', credentials);
+  const cookie = cookieFrom(registered);
+  const { id: accountId } = (await registered.json()).user;
+  const other = cookieFrom(await f.call('login', credentials));
+  const base = { number: 1, orientation: '/', accountId, y: 5, x: 11 };
+  const submit = (body: object, session = cookie) => f.call('puzzles/attempt', { ...base, ...body }, session);
+  const retry = { requestId: 'f'.repeat(32) };
+  assert.equal((await submit({ x: 9 })).status, 400);
+  assert.equal((await submit({ accountId: 'other' })).status, 409);
+  for (const result of await Promise.all([submit(retry), submit(retry, other)])) {
+    assert.deepEqual(await result.json(), { mistakes: 1, hinted: false, solved: false });
+  }
+  assert.equal((await submit({ ...retry, x: 13 })).status, 400);
+  assert.equal((await submit({})).status, 200);
+  const third = await (await submit({ x: 13 }, other)).json();
+  assert.deepEqual(third, { mistakes: 2, hinted: false, solved: true });
+  const rank = async () => (await (await f.call('puzzles/leaderboard', undefined, cookie)).json()).self;
+  assert.equal((await rank()).count, 1);
+  await f.call('puzzles/hint', { accountId, number: 1 }, cookie);
+  await submit({});
+  assert.equal((await rank()).count, 1);
+  const miss = { ...base, number: 2, x: 1, y: 12, orientation: '\\' };
+  assert.equal((await f.call('puzzles/solve', miss, cookie)).status, 400);
+  const responses = await Promise.all([submit(miss), submit(miss, other), submit({ ...miss, orientation: '/' })]);
+  assert.deepEqual((await Promise.all(responses.map(r => r.json()))).map(r => r.mistakes), [2, 3, 3]);
+  const me = (await (await f.call('me', undefined, other)).json()).user;
+  assert.deepEqual(me.solved, [1, 2]);
+  assert.deepEqual(me.puzzleStatus[2], { mistakes: 3, hinted: false });
+  await f.call('puzzles/solve', { ...miss, orientation: '/' }, cookie);
+  assert.equal((await rank()).count, 1);
+});
+
+test('hinted wins save personal progress only, and past scores survive the first new action', async () => {
+  const f = fixture();
+  const username = '看提示';
+  const registered = await f.call('register', { username, password });
+  const cookie = cookieFrom(registered);
+  const { id: accountId } = (await registered.json()).user;
+  const action = { accountId, number: 1 };
+  assert.equal((await f.call('puzzles/hint', action)).status, 401);
+  const move = { ...action, orientation: '/', y: 5 };
+  await f.call('puzzles/attempt', { ...move, x: 11 }, cookie);
+  const hint = await f.call('puzzles/hint', action, cookie);
+  assert.equal((await hint.json()).hinted, true);
+  const login = await f.call('login', { username, password });
+  assert.equal((await login.json()).user.puzzleStatus[1].hinted, true);
+  const win = await f.call('puzzles/attempt', { ...move, x: 13, hinted: false, mistakes: 0 }, cookieFrom(login));
+  assert.deepEqual(await win.json(), { mistakes: 1, hinted: true, solved: true });
+  const board = async () => (await f.call('puzzles/leaderboard', undefined, cookie)).json();
+  assert.deepEqual(await board(), { rows: [], self: null });
+  f.data.set('puzzles:' + accountId, { username, solved: [2, 3] });
+  await f.call('puzzles/hint', action, cookie);
+  assert.equal((await board()).self.count, 2);
+});

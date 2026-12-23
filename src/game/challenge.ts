@@ -4,6 +4,12 @@ import { emptyGame, placeMove, winningPath, type GameState, type Move } from './
 import { positions } from './positions';
 
 export const puzzleCount = positions.length;
+export const rankedAttempts = 3;
+export interface PuzzleStatus { mistakes: number; hinted: boolean }
+
+export function practiceOnly(status?: PuzzleStatus) {
+  return !!status && (status.hinted || status.mistakes >= rankedAttempts);
+}
 
 export function todayNumber(now = Date.now()) {
   // Keep the existing December 23 puzzle when extending the rotation.

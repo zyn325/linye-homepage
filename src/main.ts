@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { mountDemo } from './demo';
 import { mountChallenge } from './challenge';
+import { rankedAttempts } from './game/challenge';
 import { randomId, track } from './activity';
 import './style.css';
 import './play.css';
@@ -41,6 +42,7 @@ $('#app').innerHTML = `
           <button id="puzzle-retry" class="primary">再试一次</button>
         </div>
         <p id="puzzle-result" role="status"></p>
+        <p id="puzzle-score" role="status"></p>
         <button id="puzzle-sync" class="text-button hidden"></button>
         <div class="puzzle-links">
           <button id="open-demo" class="text-button">新手试玩</button>
@@ -55,10 +57,10 @@ $('#app').innerHTML = `
         <button id="rank-close" class="dialog-close" aria-label="关闭排行榜">×</button>
         <p class="eyebrow">每日一题</p>
         <h2 id="rank-title">解题排行榜</h2>
-        <p class="form-note">每题只计一次，同分并列。展示前 100 位玩家。</p>
+        <p class="form-note">前 ${rankedAttempts} 次落子内独立解开，每题计 1 分。查看提示或答错 ${rankedAttempts} 次后，本题永久转为练习，只保存解题进度。每题只计一次，同分并列，展示前 100 名。</p>
         <p id="rank-status" role="status"></p>
         <div class="rank-scroll">
-          <table><thead><tr><th>名次</th><th>玩家</th><th>解开题数</th></tr></thead><tbody id="rank-rows"></tbody></table>
+          <table><thead><tr><th>名次</th><th>玩家</th><th>计分题数</th></tr></thead><tbody id="rank-rows"></tbody></table>
         </div>
         <button id="rank-refresh" class="text-button">刷新榜单 ↻</button>
       </dialog>

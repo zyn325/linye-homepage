@@ -1,9 +1,9 @@
-import type { AccountUser, Leaderboard } from '../shared/accounts';
+import type { AccountUser, Leaderboard, PuzzleReceipt } from '../shared/accounts';
 import type { createAccounts } from './accounts';
-import { track } from './activity';
+import { randomId, track } from './activity';
 import { createBoard } from './board';
 import { immediateWinningMoves } from './game/ai';
-import { attempt, challenge, puzzleCount, todayNumber } from './game/challenge';
+import { attempt, challenge, practiceOnly, puzzleCount, rankedAttempts, todayNumber, type PuzzleStatus } from './game/challenge';
 import { legalCell, legalMove, SIZE, winningPath, type Orientation, type Side } from './game/rules';
 
 export function mountChallenge(toast: (message: string) => void, sitePath: string, accounts: ReturnType<typeof createAccounts>) {
@@ -18,14 +18,24 @@ export function mountChallenge(toast: (message: string) => void, sitePath: strin
   let raySide: Side = 'red';
   let timer = 0;
   let user: AccountUser | null = null;
-  let solved = new Set<number>();
-  let failedAttempt = false;
+  const solved = new Set<number>();
+  const statuses = new Map<number, PuzzleStatus>();
+  const hint = button('puzzle-hint');
+  const score = get('puzzle-score');
   const rank = get('rank-dialog') as HTMLDialogElement;
   const sync = button('puzzle-sync');
-  type Submission = { number: number; x: number; y: number; orientation: Orientation; accountId: string };
+  type Placement = { x: number; y: number; orientation: Orientation };
+  type Submission = { number: number; accountId: string } & (
+    { hint: true } | (Placement & { hint?: false; requestId?: string })
+  );
   const pending = new Map<number, Submission>();
   const sending = new Set<Submission>();
   let clue = '';
+  function showClue() {
+    const [solution] = immediateWinningMoves(puzzle.board.moves, 'red');
+    const path = winningPath([...puzzle.board.moves, solution], 'red')!;
+    clue = '试着让红光从光源向' + (path[0].direction === 0 ? '上' : '左') + '出发。';
+  }
   const field = get('puzzle-board');
   const result = get('puzzle-result');
   const confirm = button('puzzle-confirm');
@@ -42,7 +52,7 @@ export function mountChallenge(toast: (message: string) => void, sitePath: strin
     const counterMove = review?.kind === 'counter' ? selected : null;
     board.update({
       state: review?.state ?? puzzle.board, side: 'red', orientation,
-      selected: review ? null : selected, interactive: !review,
+      selected: review ? null : selected, interactive: !review && !pending.has(puzzle.number),
       highlight: review ? counterMove ?? undefined : undefined,
       showRays: !!review, rayPath: redPath, raySide, rayLimit
     });
@@ -70,21 +80,26 @@ export function mountChallenge(toast: (message: string) => void, sitePath: strin
     get('puzzle-controls').classList.toggle('hidden', !!review);
     get('puzzle-review').classList.toggle('hidden', !review);
     get('quick-start').classList.toggle('hidden', review?.kind !== 'win' || !!localStorage.getItem('lightpath-ai'));
-    get('puzzle-hint').classList.toggle('hidden', !!review || !failedAttempt || !!clue || !user);
+    const status = statuses.get(puzzle.number);
+    const busy = pending.has(puzzle.number);
+    if (status?.hinted && !clue) showClue();
+    hint.classList.toggle('hidden', !!review || !status?.mistakes || !!clue || !user || solved.has(puzzle.number));
+    hint.disabled = busy;
     get('puzzle-share').textContent = review?.kind === 'win' ? '挑战朋友 ↗' : '分享本题 ↗';
     updateProgress();
     if (!review) {
       const invalid = selected && !legalMove(puzzle.board.moves, { ...selected, orientation, side: 'red' });
-      confirm.disabled = !!user && (!selected || !!invalid);
+      confirm.disabled = busy || (!!user && (!selected || !!invalid));
       confirm.textContent = user ? '确认落子' : '登录挑战';
       for (const [id, value] of directions) {
+        button(id).disabled = busy;
         button(id).classList.toggle('active', orientation === value);
         button(id).setAttribute('aria-pressed', String(orientation === value));
       }
       const coordinate = selected ? '(' + selected.x + ', ' + selected.y + ')　' : '';
       const guide = selected ? '红光遇红镜可反射或直行，遇蓝镜必须反射。' : user
         ? '点选棋盘空格，选择镜面朝向，再确认落子。'
-        : '可以先选格和朝向。登录后落子，解开即上榜。';
+        : '可以先选格和朝向，登录后确认落子。';
       result.textContent = coordinate + (invalid ? '同色镜子不能首尾相接成直线，请换朝向或位置。' : clue || guide);
       paint();
       return;
@@ -126,7 +141,6 @@ export function mountChallenge(toast: (message: string) => void, sitePath: strin
 
   function load(number: number) {
     puzzle = challenge(number);
-    failedAttempt = false;
     clue = '';
     orientation = '/';
     reset();
@@ -145,9 +159,22 @@ export function mountChallenge(toast: (message: string) => void, sitePath: strin
   function updateProgress() {
     progress.textContent = solved.has(puzzle.number) ? '已解开 ✓' : user
       ? '已解 ' + solved.size + ' / ' + puzzleCount : '共 ' + puzzleCount + ' 题';
+    const status = statuses.get(puzzle.number);
+    const practice = practiceOnly(status);
+    score.classList.toggle('practice', practice);
+    if (!user) {
+      score.textContent = '每题限 ' + rankedAttempts + ' 次计分机会 · 独立解开可上榜';
+    } else if (solved.has(puzzle.number)) {
+      score.textContent = practice ? '练习已完成 · 仅保存进度' : '本题已计入排行榜 ✓';
+    } else if (practice) {
+      score.textContent = (status?.hinted ? '已查看提示' : '已答错 ' + rankedAttempts + ' 次') + ' · 本题仅供练习';
+    } else {
+      const remaining = rankedAttempts - (status?.mistakes ?? 0);
+      score.textContent = '计分机会剩 ' + remaining + ' 次 · 查看提示后本题不计分';
+    }
     sync.classList.toggle('hidden', !pending.size);
     sync.disabled = [...pending.values()].every(move => sending.has(move));
-    sync.textContent = sync.disabled ? '正在同步成绩…' : '有 ' + pending.size + ' 题待同步，点击重试';
+    sync.textContent = sync.disabled ? '正在确认…' : '有 ' + pending.size + ' 题待同步，点击重试';
   }
 
   function savePending() {
@@ -155,32 +182,60 @@ export function mountChallenge(toast: (message: string) => void, sitePath: strin
     updateProgress();
   }
 
+  function showAttempt(move: Placement) {
+    selected = { x: move.x, y: move.y };
+    orientation = move.orientation;
+    review = attempt(puzzle.board, { ...selected, orientation, side: 'red' });
+    raySide = review.kind === 'win' ? 'red' : 'blue';
+    return review;
+  }
+
+  function enqueue(action: Submission) {
+    pending.set(action.number, action);
+    savePending();
+    void submit(action);
+    render();
+  }
+
   async function submit(move: Submission) {
     if (sending.has(move)) return;
     sending.add(move);
     updateProgress();
     try {
-      const response = await fetch('/api/puzzles/solve', {
+      const response = await fetch(move.hint ? '/api/puzzles/hint' : '/api/puzzles/attempt', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(move),
         signal: AbortSignal.timeout(20000), keepalive: true
       });
       if (pending.get(move.number) !== move) return;
       if (response.status === 401 || response.status === 409) {
-        toast('登录状态已变更，请登录原账号同步成绩');
+        toast('登录状态已变更，请登录原账号同步进度');
         await accounts.refresh();
         return;
       }
+      if (response.status === 400) {
+        pending.delete(move.number);
+        savePending();
+        render();
+        toast('落子无效，请重新选择');
+        return;
+      }
       if (!response.ok) throw new Error();
-      const data: { solved: number[] } = await response.json();
+      const data: PuzzleReceipt = await response.json();
       if (pending.get(move.number) !== move) return;
-      for (const number of data.solved) {
-        solved.add(number);
-        if (pending.delete(number)) track('solve', undefined, undefined, number);
+      pending.delete(move.number);
+      statuses.set(move.number, { mistakes: data.mistakes, hinted: data.hinted });
+      if (data.solved) {
+        solved.add(move.number);
+        track('solve', undefined, undefined, move.number);
       }
       savePending();
-      if (rank.open) void showRanking();
+      if (move.number === puzzle.number) {
+        if (!move.hint && !review) showAttempt(move);
+        render();
+      }
+      if (rank.open && data.solved) void showRanking();
     } catch {
-      if (pending.get(move.number) === move) toast('成绩同步失败，可点击重试');
+      if (pending.get(move.number) === move) toast('进度同步失败，请点击重试');
     } finally {
       sending.delete(move);
       updateProgress();
@@ -198,6 +253,7 @@ export function mountChallenge(toast: (message: string) => void, sitePath: strin
       pending.clear();
       sending.clear();
       solved.clear();
+      statuses.clear();
       if (user) load(puzzle.number);
       if (next) {
         try {
@@ -207,6 +263,12 @@ export function mountChallenge(toast: (message: string) => void, sitePath: strin
       }
     }
     user = next;
+    for (const [key, status] of Object.entries(user?.puzzleStatus ?? {})) {
+      const number = Number(key);
+      const old = statuses.get(number);
+      if (!old || (!old.hinted && status.mistakes >= old.mistakes)) statuses.set(number, status);
+      if (status.hinted && pending.get(number)?.hint) pending.delete(number);
+    }
     for (const number of user?.solved ?? []) {
       solved.add(number);
       pending.delete(number);
@@ -234,8 +296,8 @@ export function mountChallenge(toast: (message: string) => void, sitePath: strin
       if (!response.ok) throw new Error();
       const data: Leaderboard = await response.json();
       if (rankRequest !== request) return;
-      status.textContent = data.self ? '我的排名　' + data.self.rank + ' 名　·　已解 ' + data.self.count + ' 题'
-        : !data.rows.length ? '榜首还空着，解开一题就能上榜。' : user ? '解开第一题即可上榜' : '登录后挑战，解开第一题即可上榜';
+      status.textContent = data.self ? '我的排名　' + data.self.rank + ' 名　·　计分 ' + data.self.count + ' 题'
+        : !data.rows.length ? '榜首还空着，独立解题来争第一。' : user ? '获得 1 分即可上榜' : '登录后挑战，获得 1 分即可上榜';
       for (const entry of data.rows) {
         const row = document.createElement('tr');
         row.classList.toggle('leading', entry.rank <= 3);
@@ -263,20 +325,16 @@ export function mountChallenge(toast: (message: string) => void, sitePath: strin
       return;
     }
     if (!selected || review || confirm.disabled) return;
-    review = attempt(puzzle.board, { ...selected, side: 'red', orientation });
-    const won = review.kind === 'win';
-    raySide = won ? 'red' : 'blue';
+    const move = { ...selected, orientation };
     track('try');
-    if (!won) failedAttempt = true;
-    if (won && !solved.has(puzzle.number) && !pending.has(puzzle.number)) {
-      const move = { number: puzzle.number, ...selected, orientation, accountId: user.id };
-      pending.set(move.number, move);
-      savePending();
-      void submit(move);
-    } else if (won && solved.has(puzzle.number)) {
-      track('solve', undefined, undefined, puzzle.number);
+    const completed = solved.has(puzzle.number);
+    if (completed || practiceOnly(statuses.get(puzzle.number))) {
+      const won = showAttempt(move).kind === 'win';
+      if (won && completed) track('solve', undefined, undefined, puzzle.number);
+      if (!won || completed) return render();
     }
-    render();
+    // A ranked move or hint is only revealed after the server has recorded it.
+    enqueue({ number: puzzle.number, ...move, accountId: user.id, requestId: randomId() });
   };
   get('puzzle-retry').onclick = reset;
   get('puzzle-replay').onclick = replay;
@@ -284,12 +342,11 @@ export function mountChallenge(toast: (message: string) => void, sitePath: strin
     raySide = raySide === 'red' ? 'blue' : 'red';
     render();
   };
-  get('puzzle-hint').onclick = () => {
-    if (!user || clue || !failedAttempt) return;
-    const [solution] = immediateWinningMoves(puzzle.board.moves, 'red');
-    const path = winningPath([...puzzle.board.moves, solution], 'red')!;
-    clue = '试着让红光从光源向' + (path[0].direction === 0 ? '上' : '左') + '出发。';
-    render();
+  hint.onclick = () => {
+    const status = statuses.get(puzzle.number);
+    if (!user || clue || !status?.mistakes || review || hint.disabled || solved.has(puzzle.number)) return;
+    if (!practiceOnly(status) && !window.confirm('查看提示后，本题将永久转为练习。解开会保存进度，但不计入排行榜。确定查看吗？')) return;
+    enqueue({ number: puzzle.number, accountId: user.id, hint: true });
   };
   get('puzzle-next').onclick = () => {
     daily = false;
@@ -322,7 +379,7 @@ export function mountChallenge(toast: (message: string) => void, sitePath: strin
   };
 
   field.onkeydown = event => {
-    if (review) return;
+    if (review || pending.has(puzzle.number)) return;
     const arrows: Record<string, number[]> = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] };
     if (event.key in arrows) {
       event.preventDefault();

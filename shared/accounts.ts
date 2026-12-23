@@ -1,8 +1,16 @@
-import { challenge, puzzleCount } from '../src/game/challenge';
+import { challenge, practiceOnly, puzzleCount, type PuzzleStatus } from '../src/game/challenge';
 import { legalMove, placeMove, type Move } from '../src/game/rules';
 import { activityStats, recordActivity, validEvent } from './activity';
-export interface AccountUser { id: string; username: string; createdAt: number; isAdmin?: boolean; solved?: number[] }
-interface PuzzleProgress { username: string; solved: number[] }
+export interface AccountUser { id: string; username: string; createdAt: number; isAdmin?: boolean; solved?: number[]; puzzleStatus?: Record<number, PuzzleStatus> }
+interface PuzzleRecord extends PuzzleStatus {
+  retries?: Record<string, string>;
+}
+interface PuzzleProgress {
+  username: string;
+  solved: number[];
+  status?: Record<number, PuzzleRecord>;
+}
+export interface PuzzleReceipt extends PuzzleStatus { solved: boolean }
 interface Standing { rank: number; username: string; count: number }
 export interface Leaderboard { rows: Standing[]; self: Standing | null }
 interface PasswordHash { salt: string; hash: string; iterations: number }
@@ -143,29 +151,60 @@ export class AccountService {
   }
   private async profile(user: AccountUser): Promise<AccountUser> {
     const progress = await this.store.get<PuzzleProgress>('puzzles:' + user.id);
-    return { id: user.id, username: user.username, createdAt: user.createdAt, solved: progress?.solved ?? [],
+    const puzzleStatus = Object.fromEntries(Object.entries(progress?.status ?? {}).map(
+      ([number, { mistakes, hinted }]) => [number, { mistakes, hinted }]
+    ));
+    return { id: user.id, username: user.username, createdAt: user.createdAt, solved: progress?.solved ?? [], puzzleStatus,
       ...(await this.isAdmin(user) ? { isAdmin: true } : {}) };
   }
-  private async solve(identity: AccountIdentity, body: Record<string, unknown>) {
+  private async puzzleAction(identity: AccountIdentity, body: Record<string, unknown>, path: string) {
     if (body.accountId !== identity.id) throw new AccountError('账号已切换，请刷新页面', 409);
     await this.rate('solve:' + identity.id, 30, 60_000);
-    const { number, x, y, orientation } = body;
-    if (typeof number !== 'number' || !Number.isInteger(number) || number < 1 || number > puzzleCount
-      || typeof x !== 'number' || typeof y !== 'number' || (orientation !== '/' && orientation !== '\\')) {
-      throw new AccountError('题号或落子无效');
-    }
-    const { board } = challenge(number);
-    const move: Move = { x, y, orientation, side: 'red' };
-    if (!legalMove(board.moves, move) || placeMove(board, move).outcome?.winner !== 'red') {
-      throw new AccountError('这一步无法获胜');
+    const { number, x, y, orientation, requestId } = body;
+    if (typeof number !== 'number' || !Number.isInteger(number) || number < 1 || number > puzzleCount) {
+      throw new AccountError('题号无效');
     }
     const key = 'puzzles:' + identity.id;
-    const progress = await this.store.get<PuzzleProgress>(key) ?? { username: identity.username, solved: [] };
-    if (!progress.solved.includes(number)) {
-      progress.solved.push(number);
-      await this.store.put(key, progress);
+    const progress: PuzzleProgress = await this.store.get<PuzzleProgress>(key) ?? { username: identity.username, solved: [] };
+    const status = progress.status ??= {};
+    const record = status[number] ??= { mistakes: 0, hinted: false };
+    const completed = progress.solved.includes(number);
+    const legacy = path === '/api/puzzles/solve';
+    let won = false;
+    if (path === '/api/puzzles/hint') {
+      if (!completed && !record.hinted) {
+        record.hinted = true;
+        delete record.retries;
+        await this.store.put(key, progress);
+      }
+    } else {
+      if (typeof x !== 'number' || typeof y !== 'number' || (orientation !== '/' && orientation !== '\\')) {
+        throw new AccountError('落子无效');
+      }
+      const { board } = challenge(number);
+      const move: Move = { x, y, orientation, side: 'red' };
+      if (!legalMove(board.moves, move)) throw new AccountError('落子无效');
+      // Only failed ranked moves need a retry key. A key always refers to the same placement.
+      const id = typeof requestId === 'string' && /^[a-f0-9]{32}$/.test(requestId) ? requestId : null;
+      const placement = x + ',' + y + orientation;
+      const previous = id && record.retries?.[id];
+      if (previous && previous !== placement) throw new AccountError('重试落子不一致');
+      won = placeMove(board, move).outcome?.winner === 'red';
+      if (!completed && won) {
+        progress.solved.push(number);
+        delete record.retries;
+        await this.store.put(key, progress);
+      } else if (!completed && !practiceOnly(record) && !previous) {
+        if (id) (record.retries ??= {})[id] = placement;
+        record.mistakes++;
+        if (practiceOnly(record)) delete record.retries;
+        await this.store.put(key, progress);
+      }
+      if (legacy && !won) throw new AccountError('这一步无法获胜');
     }
-    return this.json({ solved: progress.solved });
+    if (legacy) return this.json({ solved: progress.solved });
+    const receipt: PuzzleReceipt = { solved: completed || won, mistakes: record.mistakes, hinted: record.hinted };
+    return this.json(receipt);
   }
   private async leaderboard(identity: AccountIdentity | null): Promise<Leaderboard> {
     if (!this.store.list) throw new AccountError('排行榜暂时不可用', 503);
@@ -173,8 +212,10 @@ export class AccountService {
     let startAfter: string | undefined;
     for (;;) {
       const page = await this.store.list<PuzzleProgress>({ prefix: 'puzzles:', startAfter, limit: 500 });
-      for (const { username, solved } of page.values()) {
-        standings.push({ username, count: solved.length, rank: 0 });
+      for (const { username, solved, status } of page.values()) {
+        // Earlier releases saved only solved numbers. Those wins retain their points.
+        const count = solved.filter(number => !practiceOnly(status?.[number])).length;
+        if (count) standings.push({ username, count, rank: 0 });
       }
       if (page.size < 500) break;
       startAfter = [...page.keys()].at(-1);
@@ -240,10 +281,10 @@ export class AccountService {
       }
       return this.json({ ok: true });
     }
-    if (path === '/api/puzzles/solve') {
+    if (path === '/api/puzzles/attempt' || path === '/api/puzzles/hint' || path === '/api/puzzles/solve') {
       const identity = await this.session(request);
       if (!identity) throw new AccountError('请先登录账号', 401);
-      return this.solve(identity, body);
+      return this.puzzleAction(identity, body, path);
     }
     await this.rate('all:' + ip, 60, 60_000);
     if (path === '/api/auth/register') {

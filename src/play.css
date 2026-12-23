@@ -36,6 +36,9 @@
 .puzzle-controls .primary { flex:1.25; }
 .puzzle-controls .primary:disabled { opacity:.58; }
 #puzzle-result { min-height:3.3em; margin:13px 0 0; line-height:1.65; color:#dee4da; font-size:14px; }
+#puzzle-score { margin:2px 0; font-size:13px; line-height:1.6; color:var(--accent); }
+#puzzle-score.practice { color:var(--muted); }
+#puzzle-score:empty { display:none; }
 .puzzle-links button { color:var(--accent); font-size:13px; min-height:42px; }
 .game-modes { border-top:1px solid var(--line); padding-top:18px; margin-top:10px; }
 .home .mode-cards { max-width:none; flex-direction:row; }
