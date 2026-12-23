@@ -1,3 +1,4 @@
+import { activityStats, recordActivity, validEvent } from './activity';
 export interface AccountUser { id: string; username: string; createdAt: number; isAdmin?: boolean }
 interface PasswordHash { salt: string; hash: string; iterations: number }
 interface Session { accountId: string; expiresAt: number; version: number }
@@ -158,11 +159,12 @@ export class AccountService {
       const { username, user } = await this.named(new URL(request.url).searchParams.get('name'));
       return this.json({ allowed: !user, username });
     }
-    if (path === '/api/admin/stats' || path === '/api/admin/players') {
+    if (path === '/api/admin/activity' || path === '/api/admin/stats' || path === '/api/admin/players') {
       const identity = await this.session(request);
       if (!identity) throw new AccountError('请先登录你的制作者账号', 401);
       if (!await this.isAdmin(identity)) throw new AccountError('此页面仅限制作者访问', 403);
       if (request.method !== 'GET') throw new AccountError('请求方式不支持', 405);
+      if (path === '/api/admin/activity') return this.json(await activityStats(this.store, this.now()));
       return this.json(path === '/api/admin/stats' ? await this.stats() : await this.players(new URL(request.url)));
     }
     if (path === '/api/auth/me' && request.method === 'GET') {
@@ -176,6 +178,15 @@ export class AccountService {
     try { body = JSON.parse(text); if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error(); }
     catch { throw new AccountError('请求格式不正确'); }
     const ip = request.headers.get('X-Client-IP') || 'unknown';
+    if (path === '/api/activity') {
+      if (!validEvent(body)) throw new AccountError('统计事件无效');
+      await this.rate('activity:' + ip, 180, 60_000);
+      const identity = await this.session(request);
+      if (!identity || !await this.isAdmin(identity)) {
+        await recordActivity(this.store, this.now(), body, !identity);
+      }
+      return this.json({ ok: true });
+    }
     await this.rate('all:' + ip, 60, 60_000);
     if (path === '/api/auth/register') {
       await this.rate('register:' + ip, 6, 3600_000);

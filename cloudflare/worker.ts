@@ -9,6 +9,7 @@ interface Room {
   seats: Partial<Record<Side, Seat>>;
   state: GameState;
   started: boolean;
+  gameId?: string;
   version: number;
   drawOffer: Side | null;
   rematch: Side[];
@@ -53,7 +54,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/health') return Response.json({ ok: true });
-    if ((url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/admin/'))) {
+    if (url.pathname === '/api/activity' || (url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/admin/'))) {
       try { return await directory(env).fetch(await accountRequest(request, request.headers.get('CF-Connecting-IP') || 'unknown')); }
       catch (error) { return Response.json({ message: errorText(error) }, { status: error instanceof AccountError ? error.status : 503, headers: { 'Cache-Control': 'no-store' } }); }
     }
@@ -120,7 +121,7 @@ export class ChessRoom extends DurableObject<Env> {
     for (const socket of this.ctx.getWebSockets()) {
       const peer = socket.deserializeAttachment() as { side?: Side } | null;
       if (peer?.side) send(socket, { type: 'room', code: room.code, side: peer.side, players,
-        state: room.state, started: room.started, version: room.version, drawOffer: room.drawOffer, rematch: room.rematch });
+        state: room.state, started: room.started, gameId: room.gameId, version: room.version, drawOffer: room.drawOffer, rematch: room.rematch });
     }
   }
   async fetch(request: Request): Promise<Response> {
@@ -186,6 +187,7 @@ export class ChessRoom extends DurableObject<Env> {
             if (room.started) throw new Error('对局已经开始');
             room.seats[side]!.ready = !room.seats[side]!.ready;
             room.started = !!room.seats.red?.ready && !!room.seats.blue?.ready;
+            if (room.started) room.gameId = crypto.randomUUID().replaceAll('-', '');
           } else if (message.type === 'move') {
             if (!room.started || !this.connected(other(side))) throw new Error('请等待对手连接并准备');
             room.state = placeMove(room.state, { side, x: message.x as number, y: message.y as number,
@@ -210,6 +212,7 @@ export class ChessRoom extends DurableObject<Env> {
             if (room.rematch.length === 2) {
               room.history = [...room.history, room.state].slice(-20);
               room.state = emptyGame(); room.drawOffer = null; room.rematch = [];
+              room.gameId = crypto.randomUUID().replaceAll('-', '');
             }
           } else throw new Error('未知操作');
           room.version++;

@@ -1,4 +1,7 @@
+import { mountChallenge } from './challenge';
+import { randomId, track } from './activity';
 import './style.css';
+import './play.css';
 import { mountAdmin } from './admin';
 import { createAccounts, type AccountUser } from './accounts';
 import type { BoardView } from './board';
@@ -17,11 +20,28 @@ $('#app').innerHTML = `
   <header class="site-header"><a href="${sitePath}" class="brand"><span class="brand-mark">╱</span><span>光路棋<small>LIGHTPATH</small></span></a><div class="header-actions"><button class="text-button hidden" id="admin-link">管理</button><button class="text-button" id="rules-open">玩法说明 <span>↗</span></button><button id="account-open" class="text-button account-trigger">登录 / 注册</button></div></header>
   <main>
     <section id="home" class="home">
-      <div class="intro"><p class="eyebrow"><span></span> 双人光学策略棋</p><h1>一面镜子，<br>另一种<span>可能。</span></h1><p class="intro-copy">让光转弯，让局势改变。<br>在十三乘十三的棋盘上，寻找通往对手的光路。</p>
-        <div class="mode-cards"><button class="mode-card" id="open-ai"><span class="mode-icon">✳</span><span><strong>人机对战</strong><small>从第一束光开始练习</small></span><b>↗</b></button><button class="mode-card" id="open-friend"><span class="mode-icon">⌘</span><span><strong>好友对战</strong><small>分享房间，在线一决高下</small></span><b>↗</b></button></div>
-        <button class="learn-link" id="open-tutorial"><span>初次见面？</span> 4 步学会光路棋 <b>→</b></button><p class="home-note">轮流落镜 · 反射与透射 · 光路相连即决胜</p>
+      <div class="intro">
+        <div class="challenge-meta"><span id="puzzle-title"></span><span id="puzzle-progress"></span></div>
+        <h1>两格都能击中，<br><span>哪一格能赢？</span></h1>
+        <p class="intro-copy">你执红方，在 A 或 B 放一面 <span id="puzzle-mirror">╱</span> 镜。<br>双方同时击中对方，落子的人输。</p>
       </div>
-      <div class="hero-art" aria-label="光线经镜面折转的示意图"><div class="art-grid"></div><div class="hero-beam beam-a"></div><div class="hero-beam beam-b"></div><div class="hero-beam beam-c"></div><span class="art-source source-red">☼</span><span class="art-mirror mirror-a">╱</span><span class="art-mirror mirror-b">╲</span><span class="art-source source-blue">☼</span><div class="art-caption"><span>反射，透射，下一步。</span><small>13 × 13</small></div></div>
+      <div class="challenge-field">
+        <canvas id="puzzle-board" role="img" aria-label="光路棋局部棋盘，红光从红方出发，选择 A 或 B 将它引向蓝方"></canvas>
+        <button id="target-A" class="target" aria-label="在棋盘 A 处落镜">A</button>
+        <button id="target-B" class="target" aria-label="在棋盘 B 处落镜">B</button>
+      </div>
+      <div class="challenge-actions">
+        <div class="choices"><button id="place-A" aria-pressed="false">放在 A</button><button id="place-B" aria-pressed="false">放在 B</button></div>
+        <p id="puzzle-result" role="status"></p>
+        <div class="puzzle-links"><button id="puzzle-share" class="text-button">分享这道题 ↗</button><button id="quick-start" class="hidden">来一局入门人机</button><button id="puzzle-next" class="text-button">换一题 →</button></div>
+      </div>
+      <div class="game-modes">
+        <div class="mode-cards">
+          <button class="mode-card" id="open-ai"><span class="mode-icon">✳</span><span><strong>人机对战</strong><small>游客直接开局</small></span><b>↗</b></button>
+          <button class="mode-card" id="open-friend"><span class="mode-icon">⌘</span><span><strong>好友对战</strong><small>邀请朋友在线玩</small></span><b>↗</b></button>
+        </div>
+        <button class="learn-link" id="open-tutorial">4 步学会光路棋 <b>→</b></button>
+      </div>
     </section>
     <section id="play" class="play hidden">
       <div class="play-heading"><button class="text-button" id="home-back">← 返回首页</button><span id="mode-label">人机对战</span><button class="text-button" id="invite-copy">邀请好友 ↗</button></div>
@@ -36,21 +56,22 @@ $('#app').innerHTML = `
       <details class="history"><summary>落子记录 <span id="history-count">0</span></summary><ol id="history-list"></ol></details>
       <p class="panel-tip">己方镜子可反射或透射<br>对方镜子必须反射</p></aside></div>
     </section>
-  </main><footer><span>光路棋</span><span>每一折，皆有可能。</span></footer>
-  <dialog id="setup"><form method="dialog" id="setup-form"><button class="dialog-close" aria-label="关闭" value="cancel" formnovalidate>×</button><p class="eyebrow" id="setup-kicker">独自推演</p><h2 id="setup-title">开始一场光路对决</h2><div class="form-field"><label for="nickname">你的昵称</label><input id="nickname" maxlength="16" placeholder="旅光者" autocomplete="nickname" /><p id="account-note">游客可以直接开始对局，也可以登录以使用唯一账号名。</p></div><div id="ai-settings"><div class="form-field"><label for="difficulty">电脑难度</label><select id="difficulty"><option value="easy">入门 · 熟悉反射与透射</option><option value="standard" selected>标准 · 进攻、防守与识别封锁</option><option value="hard">挑战 · 多步推演，争夺关键位置</option></select><p id="difficulty-note" class="form-note">识别直接威胁，兼顾光路与光源防守。</p></div><div class="form-field"><label for="human-side">选择阵营</label><select id="human-side"><option value="red">红方 · 先手</option><option value="blue">蓝方 · 后手</option></select></div></div><div id="friend-settings" class="hidden"><div class="form-field"><label for="join-code">加入已有房间</label><input id="join-code" maxlength="200" placeholder="输入房间号或粘贴邀请链接，留空创建" /></div><p class="form-note">创建房间后，把邀请链接分享给朋友。双方准备后开局。</p></div><button type="button" id="start-game" class="primary full">开始对局 ↗</button></form></dialog>
+  </main><footer><span>光路棋</span><button class="text-button" id="metrics-switch"></button></footer>
+  <dialog id="setup"><form method="dialog" id="setup-form"><button class="dialog-close" aria-label="关闭" value="cancel" formnovalidate>×</button><p class="eyebrow" id="setup-kicker">独自推演</p><h2 id="setup-title">开始一场光路对决</h2><div class="form-field"><label for="nickname">你的昵称</label><input id="nickname" maxlength="16" placeholder="旅光者" autocomplete="nickname" /><p id="account-note">游客可以直接开始对局，也可以登录以使用唯一账号名。</p></div><div id="ai-settings"><div class="form-field"><label for="difficulty">电脑难度</label><select id="difficulty"><option value="easy" selected>入门 · 熟悉反射与透射</option><option value="standard">标准 · 进攻、防守与识别封锁</option><option value="hard">挑战 · 多步推演，争夺关键位置</option></select><p id="difficulty-note" class="form-note">识别直接威胁，兼顾光路与光源防守。</p></div><div class="form-field"><label for="human-side">选择阵营</label><select id="human-side"><option value="red">红方 · 先手</option><option value="blue">蓝方 · 后手</option></select></div></div><div id="friend-settings" class="hidden"><div class="form-field"><label for="join-code">加入已有房间</label><input id="join-code" maxlength="200" placeholder="输入房间号或粘贴邀请链接，留空创建" /></div><p class="form-note">创建房间后，把邀请链接分享给朋友。双方准备后开局。</p></div><button type="button" id="start-game" class="primary full">开始对局 ↗</button></form></dialog>
   <dialog id="rules-dialog"><button class="dialog-close" id="rules-close" aria-label="关闭">×</button><p class="eyebrow">让光找到出路</p><h2>光路棋怎么玩</h2><div class="rules-copy"><h3>轮流放置镜子</h3><p>红方先行，每回合在空格放一面己方镜子，选择 / 或 \\ 朝向。落定后固定。同阵营的镜子不能沿镜面方向在对角相邻格首尾相接成直线，例如 (1, 1) 与 (2, 2) 的两面 / 镜，以及 (1, 2) 与 (2, 1) 的两面 \\ 镜。不同阵营可以这样连接，隔有空格也允许。光源格和四个斜纹禁放格禁止落镜，禁放格允许光通过。</p><h3>构筑你的光路</h3><p>红方光源位于 (5, 9)，向上或向左出光。蓝方位于 (9, 5)，向下或向右出光。光沿行列传播，镜面反射使光转向 90°。</p><div class="reflection-guide">╱　上 ↔ 右　下 ↔ 左<br>╲　上 ↔ 左　下 ↔ 右</div><p>遇到己方镜子，可以反射或透射，每次选择独立。遇到对方镜子，必须反射。系统自动寻找可行路径，无须手动选择光线。</p><h3>击中对方光源即可获胜</h3><p>光必须从开放侧进入对方光源。保护墙吸收光。光出界、返回己方光源或困于闭环，该路径终止。</p><p>每手落定后，先检查对手的击败光路，再检查自己。双方同时成路时，落子者输。</p><h3>和棋与封锁</h3><p>双方同意和棋，或 163 个可落子格全部占满且双方均未获胜时判和；若轮到的一方已无合法落子，也自动判和。每手仍先检查胜负。光路被封锁时继续对局。</p></div></dialog>
   <dialog id="invite-dialog"><button class="dialog-close" id="invite-close" aria-label="关闭邀请面板">×</button><p class="eyebrow">带一位朋友来</p><h2>同一束光，两个人的棋局。</h2><p class="form-note">朋友打开链接或在首页输入房间号，双方准备后即可开始。</p><div class="invite-code"><span>房间号</span><strong id="invite-code"></strong><button id="code-copy" class="text-button">复制房间号</button></div><label class="field-label" for="invite-url">邀请链接</label><input id="invite-url" readonly /><button id="link-copy" class="primary full">复制邀请链接 ↗</button><button id="native-share" class="text-button full hidden">通过系统分享…</button><p class="form-note">断线后保留当前页面，或用原浏览器重新连接。不要把房主的页面交给朋友操作。</p></dialog>
   <div id="toast" role="status" aria-live="polite"></div>`;
 
-type RoomView = { type: 'room'; code: string; side: Side; players: Partial<Record<Side, { name: string; ready: boolean; online: boolean; registered?: boolean }>>;
+type RoomView = { gameId?: string; type: 'room'; code: string; side: Side; players: Partial<Record<Side, { name: string; ready: boolean; online: boolean; registered?: boolean }>>;
   state: GameState; started: boolean; version: number; drawOffer: Side | null; rematch: Side[] };
+let aiGame = randomId();
 let mode: 'ai' | 'friend' | 'tutorial' = 'ai';
 let setupMode: 'ai' | 'friend' = 'ai';
 let state = emptyGame();
 let human: Side = 'red';
 let selected: { x: number; y: number } | null = null;
 let orientation: Orientation = '/';
-let difficulty: Difficulty = 'standard';
+let difficulty: Difficulty = 'easy';
 let accountUser: AccountUser | null = null;
 let nickname = localStorage.getItem('lightpath-name') || '旅光者';
 let thinking = false;
@@ -131,8 +152,13 @@ function toast(message: string) {
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => $('#toast').classList.remove('visible'), 3200);
 }
+function trackMatch(game: string | undefined, type: 'friend' | 'ai') {
+  if (!game || !state.moves.some(move => move.side === human)) return;
+  track(state.outcome ? 'finish' : 'move', type, game);
+}
 function saveAI() {
-  localStorage.setItem('lightpath-ai', JSON.stringify({ state, human, difficulty, nickname }));
+  if (state.outcome || state.moves.at(-1)?.side === human) trackMatch(aiGame, 'ai');
+  localStorage.setItem('lightpath-ai', JSON.stringify({ state, human, difficulty, nickname, aiGame }));
 }
 function stopAI() { generation++; worker?.terminate(); worker = null; thinking = false; }
 function beginAI() {
@@ -201,8 +227,14 @@ function connect(action: Record<string, unknown>) {
     if (!online && sessionWasConnected) toast('连接已恢复，棋盘已同步');
     online = true; sessionWasConnected = true; reconnectAttempts = 0;
     const previousLength = state.moves.length;
+    const sameRound = room?.gameId === message.gameId;
+    const previousOutcome = state.outcome;
     room = message;
     mode = 'friend'; human = message.side; state = message.state;
+    const newMove = state.moves.length > previousLength && state.moves.at(-1)?.side === human;
+    if (sameRound && !previousOutcome && (state.outcome || newMove)) {
+      trackMatch(room?.gameId, 'friend');
+    }
     if (state.moves.length !== previousLength || state.outcome) selected = null;
     sessionStorage.setItem('lightpath-room', message.code);
     connectionAction = { type: 'join', code: message.code, name: nickname, token: token() };
@@ -229,6 +261,7 @@ function send(type: string, extra: Record<string, unknown> = {}) {
   update();
 }
 function showPlay() {
+  if (!playVisible || mode === 'tutorial') window.scrollTo(0,0);
   playVisible = true;
   $('#home').classList.add('hidden');
   $('#play').classList.remove('hidden');
@@ -243,6 +276,8 @@ function showPlay() {
 }
 function update() {
   const tutorial = mode === 'tutorial';
+  $('#play').classList.toggle('learning', tutorial);
+  $('#play').classList.toggle('solved', lessonSolved && tutorial);
   const lesson = lessons[lessonIndex];
   const ended = !!state.outcome;
   const key = state.outcome ? JSON.stringify(state.outcome) + state.moves.length : '';
@@ -346,6 +381,17 @@ function openSetup(next: 'ai' | 'friend', code = '') {
   $('#start-game').removeAttribute('disabled');
   ($('#setup') as HTMLDialogElement).showModal();
 }
+$('#quick-start').onclick = async () => {
+  await accounts.ready;
+  if (localStorage.getItem('lightpath-ai')) {
+    openSetup('ai');
+    return;
+  }
+  setupMode = 'ai';
+  $<HTMLSelectElement>('#difficulty').value = 'easy';
+  $<HTMLSelectElement>('#human-side').value = 'red';
+  $('#start-game').click();
+};
 $('#open-ai').onclick = () => openSetup('ai');
 $('#open-friend').onclick = () => {
   if (staticHosting) { location.assign(`${onlineSite}/?mode=friend`); return; }
@@ -362,7 +408,7 @@ $('#start-game').onclick = async () => {
   if (!accountUser) localStorage.setItem('lightpath-guest-name', nickname);
   localStorage.setItem('lightpath-name', nickname);
   if (setupMode === 'ai') {
-    closeConnection(); stopAI(); mode = 'ai'; room = null; state = emptyGame(); selected = null;
+    closeConnection(); stopAI(); mode = 'ai'; room = null; aiGame = randomId(); state = emptyGame(); selected = null;
     human = $<HTMLSelectElement>('#human-side').value as Side;
     difficulty = parseDifficulty($<HTMLSelectElement>('#difficulty').value);
     history.replaceState(null, '', sitePath);
@@ -422,7 +468,7 @@ $('#undo').onclick = () => {
 };
 $('#restart').onclick = () => {
   if (mode === 'friend') { send('rematch'); return; }
-  stopAI(); state = emptyGame(); selected = null; saveAI(); update(); beginAI();
+  stopAI(); aiGame = randomId(); state = emptyGame(); selected = null; saveAI(); update(); beginAI();
 };
 $('#resign').onclick = () => {
   if (!confirm('确认认输并结束本局？')) return;
@@ -485,7 +531,10 @@ document.addEventListener('visibilitychange', () => {
   else if (mode === 'friend' && connectionAction && (!online || Date.now() - lastMessageAt > 40000)) { connect(connectionAction); update(); }
 });
 $('#home-back').onclick = () => {
-  stopAI(); closeConnection(); stopReplay(); playVisible = false; $('#play').classList.add('hidden'); $('#home').classList.remove('hidden'); history.replaceState(null, '', sitePath);
+  stopAI(); closeConnection(); stopReplay(); playVisible = false;
+  $('#quick-start').classList.toggle('hidden', !!localStorage.getItem('lightpath-ai') || !document.querySelector('.choices [aria-pressed=true]'));
+  addResume();
+  $('#play').classList.add('hidden'); $('#home').classList.remove('hidden'); history.replaceState(null, '', sitePath);
 };
 $('#rules-open').onclick = () => ($('#rules-dialog') as HTMLDialogElement).showModal();
 $('#rules-close').onclick = () => ($('#rules-dialog') as HTMLDialogElement).close();
@@ -496,6 +545,29 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Enter' && !$<HTMLButtonElement>('#confirm-move').disabled) $('#confirm-move').click();
 });
 const invite = new URLSearchParams(location.search).get('room');
+function addResume() {
+  if (document.querySelector('.resume')) return;
+  const saved = localStorage.getItem('lightpath-ai');
+  if (saved) {
+    try {
+      const previous = JSON.parse(saved);
+      restoreGame(previous.state);
+      difficulty = parseDifficulty(previous.difficulty);
+      const resume = document.createElement('button'); resume.className = 'text-button resume'; resume.textContent = '继续上次的人机对局 →';
+      resume.onclick = () => {
+        closeConnection(); stopAI();
+        const latest = JSON.parse(localStorage.getItem('lightpath-ai') || saved);
+        state = restoreGame(latest.state);
+        aiGame = latest.aiGame || randomId();
+        human = latest.human === 'blue' ? 'blue' : 'red';
+        difficulty = parseDifficulty(latest.difficulty);
+        mode = 'ai'; room = null; selected = null;
+        showPlay(); update(); beginAI();
+      };
+      $('.game-modes').prepend(resume);
+    } catch { localStorage.removeItem('lightpath-ai'); }
+  }
+}
 async function initialize() {
 await accounts.ready;
 if (location.pathname.replace(/\/$/, '') === '/admin') { adminPage.show(); return; }
@@ -503,30 +575,27 @@ if (invite) {
   if (sessionStorage.getItem('lightpath-room') === invite.toUpperCase()) connect({ type: 'join', code: invite, name: nickname, token: token() });
   else openSetup('friend', invite);
 } else {
-  const saved = localStorage.getItem('lightpath-ai');
-  if (saved) {
-    try {
-      const previous = JSON.parse(saved);
-      const rebuilt = restoreGame(previous.state);
-      state = rebuilt; human = previous.human === 'blue' ? 'blue' : 'red'; difficulty = parseDifficulty(previous.difficulty);
-      const resume = document.createElement('button'); resume.className = 'text-button resume'; resume.textContent = '继续上次的人机对局 →';
-      resume.onclick = () => {
-        closeConnection(); stopAI();
-        const latest = JSON.parse(localStorage.getItem('lightpath-ai') || saved);
-        state = restoreGame(latest.state);
-        human = latest.human === 'blue' ? 'blue' : 'red';
-        difficulty = parseDifficulty(latest.difficulty);
-        mode = 'ai'; room = null; selected = null;
-        showPlay(); update(); beginAI();
-      };
-      $('.intro').append(resume);
-    } catch { localStorage.removeItem('lightpath-ai'); }
-  }
+  addResume();
 }
 if (!invite && new URLSearchParams(location.search).get('mode') === 'friend') openSetup('friend');
 if (new URLSearchParams(location.search).get('account') === '1') accounts.open();
 update();
 }
 window.addEventListener('popstate', () => { if (location.pathname.replace(/\/$/, '') === '/admin') adminPage.show(); else { adminPage.hide(); $('#home').classList.remove('hidden'); } });
+function showTrackingChoice() {
+  $('#metrics-switch').textContent = localStorage.getItem('lightpath-optout') === '1'
+    ? '匿名游玩统计已关闭 · 开启' : '按浏览器匿名统计游玩 · 关闭';
+}
+$('#metrics-switch').onclick = () => {
+  if (localStorage.getItem('lightpath-optout') === '1') localStorage.removeItem('lightpath-optout');
+  else {
+    localStorage.setItem('lightpath-optout', '1');
+    localStorage.removeItem('lightpath-visitor');
+  }
+  showTrackingChoice();
+};
+showTrackingChoice();
+mountChallenge(toast);
+track('visit');
 void initialize();
 update();

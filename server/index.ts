@@ -12,6 +12,7 @@ interface Room {
   seats: Partial<Record<Side, Seat>>;
   state: GameState;
   started: boolean;
+  gameId?: string;
   version: number;
   drawOffer: Side | null;
   rematch: Side[];
@@ -77,14 +78,14 @@ function broadcast(code: string) {
   }
   for (const [socket, peer] of peers) {
     if (peer.room === code) send(socket, { type: 'room', code, side: peer.side, players, state: room.state,
-      started: room.started, version: room.version, drawOffer: room.drawOffer, rematch: room.rematch });
+      started: room.started, gameId: room.gameId, version: room.version, drawOffer: room.drawOffer, rematch: room.rematch });
   }
 }
 const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const vite = production ? null : await (await import('vite')).createServer({ server: { middlewareMode: true }, appType: 'spa' });
 const server = createServer(async (req, res) => {
   const pathname = new URL(req.url || '/', 'http://localhost').pathname;
-  if ((pathname.startsWith('/api/auth/') || pathname.startsWith('/api/admin/'))) {
+  if (pathname === '/api/activity' || (pathname.startsWith('/api/auth/') || pathname.startsWith('/api/admin/'))) {
     try {
       let body = '';
       for await (const chunk of req) { body += chunk; if (body.length > 4096) throw new AccountError('请求内容过长', 413); }
@@ -196,6 +197,7 @@ wss.on('connection', (socket, account: AccountIdentity | null) => {
         if (room.started) throw new Error('对局已经开始');
         room.seats[side]!.ready = !room.seats[side]!.ready;
         room.started = !!room.seats.red?.ready && !!room.seats.blue?.ready;
+        if (room.started) room.gameId = crypto.randomUUID().replaceAll('-', '');
       } else if (message.type === 'move') {
         if (!room.started || !connected(room.code, other(side))) throw new Error('请等待对手连接并准备');
         room.state = placeMove(room.state, { side, x: message.x, y: message.y, orientation: message.orientation });
@@ -219,6 +221,7 @@ wss.on('connection', (socket, account: AccountIdentity | null) => {
         if (room.rematch.length === 2) {
           room.history = [...room.history, room.state].slice(-20);
           room.state = emptyGame();
+          room.gameId = crypto.randomUUID().replaceAll('-', '');
           room.drawOffer = null;
           room.rematch = [];
         }

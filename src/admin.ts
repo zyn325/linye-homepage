@@ -1,9 +1,20 @@
+import type { ActivityStats } from '../shared/activity';
 import type { AdminStats, AdminPlayers } from '../shared/accounts';
 export function mountAdmin(openLogin: () => void) {
   const host = document.createElement('section'); host.id = 'admin-page'; host.className = 'admin-page hidden';
   host.innerHTML = `<div class="admin-heading"><div><p class="eyebrow">制作者专属</p><h1>看看，有多少人来了。</h1></div><button id="admin-refresh" class="text-button">刷新数据 ↻</button></div>
-  <p class="form-note">账号注册统计 · 北京时间。游客未计入注册人数。</p><p id="admin-error" class="form-error" role="alert"></p><button id="admin-login" class="primary hidden">登录制作者账号</button>
-  <div id="admin-data" class="hidden"><div class="admin-metrics"><article><span>总注册人数</span><strong id="admin-total">—</strong></article><article><span>今日新增</span><strong id="admin-today">—</strong></article><article><span>近 7 天新增</span><strong id="admin-week">—</strong></article></div>
+  <p class="form-note">按北京时间更新 · 游玩数据包含游客</p><p id="admin-error" class="form-error" role="alert"></p><button id="admin-login" class="primary hidden">登录制作者账号</button>
+  <div id="admin-data" class="hidden">
+  <section class="activity">
+    <div class="admin-chart-heading"><h2>实际游玩</h2><select id="activity-range" aria-label="统计时段"><option value="week">近 7 天</option><option value="today">今天</option></select></div>
+    <p id="activity-notice" class="form-note"></p>
+    <div id="activity-metrics" class="admin-metrics"></div>
+    <p id="activity-return"></p>
+    <div class="admin-daily"><h3>从哪里来 · 近 7 天首次来源</h3>
+    <table><thead><tr><th>渠道</th><th>访问</th><th>答题</th><th>落子</th><th>完赛</th></tr></thead><tbody id="activity-channels"></tbody></table></div>
+    <details class="admin-daily"><summary>查看每日游玩</summary><table><thead><tr><th>日期</th><th>访问</th><th>答题</th><th>落子</th><th>游客</th><th>完赛</th></tr></thead><tbody id="activity-days"></tbody></table></details>
+    <p class="form-note">北京时间，按浏览器去重估算。游客指曾以游客身份落子的浏览器。正式对局亲手落镜才计入游玩，完赛包含认输与和棋。同局两位好友算一局。关闭统计、离线或切换设备会影响结果。仅统计升级后的活动。</p>
+  </section><h2>账号注册</h2><div class="admin-metrics"><article><span>总注册人数</span><strong id="admin-total">—</strong></article><article><span>今日新增</span><strong id="admin-today">—</strong></article><article><span>近 7 天新增</span><strong id="admin-week">—</strong></article></div>
   <div class="admin-chart-heading"><h2>近 30 天注册趋势</h2><span>包含今天</span></div><div id="admin-chart" role="img" aria-label="近30天每日注册人数"></div><p id="admin-empty" class="form-note hidden">这段时间还没有新注册，发布视频后再来看看。</p>
   <details class="admin-daily"><summary>查看每日明细</summary><table><thead><tr><th>日期</th><th>新增人数</th></tr></thead><tbody id="admin-daily"></tbody></table></details>
   <section class="admin-players"><h2>注册玩家</h2><p class="form-note">玩家 ID 是账号的唯一编号。注册时间按北京时间显示。</p><table><thead><tr><th>用户名</th><th>玩家 ID</th><th>注册时间</th></tr></thead><tbody id="admin-players"></tbody></table><p id="admin-players-empty" class="form-note hidden">还没有注册玩家。</p><button id="admin-more" class="text-button hidden">加载更多玩家</button></section>
@@ -52,6 +63,40 @@ export function mountAdmin(openLogin: () => void) {
     $('#admin-daily').replaceChildren(...stats.daily.slice().reverse().map(day => { const row = document.createElement('tr'); for (const value of [day.date, String(day.count)]) { const cell = document.createElement('td'); cell.textContent = value; row.append(cell); } return row; }));
     $('#admin-updated').textContent = '更新于 ' + new Date(stats.updatedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
   }
+  function renderActivity(data: ActivityStats) {
+    const range = $<HTMLSelectElement>('#activity-range');
+    const today = data.days.at(-1)!;
+    const yesterday = data.days.at(-2)!;
+    function updateMetrics() {
+      const stats = range.value === 'today' ? today : data.week;
+      const metrics = {
+        '访问': stats.visits, '尝试答题': stats.tried, '解开题目': stats.solved, '分享或复制': stats.shares,
+        '实际落子': stats.players, '其中游客': stats.guests, '完成对局': stats.completed, '至少玩两局': stats.repeat,
+        '人机局数': stats.ai, '好友局数': stats.friend
+      };
+      $('#activity-metrics').replaceChildren(...Object.entries(metrics).map(([name,count]) => {
+        const card = document.createElement('article');
+        const label = document.createElement('span'), number = document.createElement('strong');
+        label.textContent = name; number.textContent = String(count);
+        card.append(label,number);
+        return card;
+      }));
+    }
+    range.onchange = updateMetrics;
+    updateMetrics();
+    $('#activity-return').textContent = '昨天有 ' + yesterday.players + ' 个浏览器下过棋，其中 ' + today.returned + ' 个今天又下了棋。';
+    function tableRow(values: (string|number)[]) {
+      const row = document.createElement('tr');
+      for (const value of values) {
+        const cell = document.createElement('td');
+        cell.textContent = String(value);
+        row.append(cell);
+      }
+      return row;
+    }
+    $('#activity-channels').replaceChildren(...data.channels.map(s => tableRow([s.label,s.visits,s.tried,s.players,s.completed])));
+    $('#activity-days').replaceChildren(...data.days.slice().reverse().map(s => tableRow([s.date,s.visits,s.tried,s.players,s.guests,s.completed])));
+  }
   async function refresh() {
     if (!visible) return;
     const ticket = ++generation; busy = true; $<HTMLButtonElement>('#admin-refresh').disabled = true;
@@ -61,6 +106,17 @@ export function mountAdmin(openLogin: () => void) {
       const [stats, players] = await Promise.all([request<AdminStats>('/api/admin/stats'), request<AdminPlayers>('/api/admin/players')]);
       if (ticket !== generation || !visible) return;
       render(stats); renderPlayers(players); $('#admin-data').classList.remove('hidden');
+      $('.activity').classList.add('loading');
+      $('#activity-notice').textContent = '正在获取游玩数据…';
+      try {
+        const activity = await request<ActivityStats>('/api/admin/activity');
+        if (ticket !== generation || !visible) return;
+        renderActivity(activity);
+        $('#activity-notice').textContent = '';
+        $('.activity').classList.remove('loading');
+      } catch {
+        if (ticket === generation && visible) $('#activity-notice').textContent = '游玩数据暂时不可用，请刷新重试。';
+      }
     } catch (error) { if (ticket === generation && visible) { $('#admin-error').textContent = error instanceof Error ? error.message : '数据加载失败，请检查网络后刷新。'; $('#admin-login').classList.toggle('hidden', (error as { status?: number }).status !== 401); } }
     finally { if (ticket === generation) { busy = false; $<HTMLButtonElement>('#admin-refresh').disabled = false; } }
   }
