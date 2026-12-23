@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { mountDemo } from './demo';
 import { mountChallenge } from './challenge';
 import { randomId, track } from './activity';
 import './style.css';
@@ -42,6 +43,7 @@ $('#app').innerHTML = `
         <p id="puzzle-result" role="status"></p>
         <button id="puzzle-sync" class="text-button hidden"></button>
         <div class="puzzle-links">
+          <button id="open-demo" class="text-button">新手试玩</button>
           <button id="puzzle-rank" class="text-button">解题榜</button>
           <button id="puzzle-hint" class="text-button">给点提示</button>
           <button id="puzzle-share" class="text-button">分享本题 ↗</button>
@@ -613,6 +615,7 @@ $('#metrics-switch').onclick = () => {
 };
 showTrackingChoice();
 const puzzles = mountChallenge(toast, sitePath, accounts);
+mountDemo();
 track('visit');
 void initialize();
 update();

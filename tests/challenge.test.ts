@@ -67,6 +67,11 @@ test('activity deduplicates both seats, retries, returning guests and expires a 
   assert.equal(validEvent({...event,game:'unexpected'}),false);
   assert.equal(validEvent(event),true);
   await recordActivity(store,now-1,event,true);
+  for (const action of ['demo', 'demo', 'learned'] as const) {
+    const sample = { ...event, event: action };
+    assert.equal(validEvent(sample), true);
+    await recordActivity(store,now-1,sample,true);
+  }
   await recordActivity(store,now-1,{...event,event:'gate'},true);
   await recordActivity(store,now-1,{...event,event:'solve',puzzle:1},false);
   await recordActivity(store,now,{...event,event:'solve',puzzle:1},false);
@@ -76,7 +81,7 @@ test('activity deduplicates both seats, retries, returning guests and expires a 
   for (let i=0;i<2;i++) await recordActivity(store,now,{...event,event:'finish'},false);
   await recordActivity(store,now,{...event,source:'direct',mode:'ai',game:'2'.repeat(32)},false);
   const {week,days,channels} = await activityStats(store,now);
-  assert.deepEqual(week,{gates:1,multi:1,visits:2,tried:1,solved:1,shares:0,players:2,guests:1,completed:1,repeat:1,ai:1,friend:1});
+  assert.deepEqual(week,{demos:1,learned:1,gates:1,multi:1,visits:2,tried:1,solved:1,shares:0,players:2,guests:1,completed:1,repeat:1,ai:1,friend:1});
   assert.equal(days.at(-1)?.returned,1);
   assert.equal(channels.find(c => c.label === 'B 站')?.players,1);
   assert.equal((await activityStats(store,now+7*86400_000)).week.visits,0);

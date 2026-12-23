@@ -164,4 +164,17 @@ footer { align-items:center; }
   #rank-dialog { padding:25px 18px; }
 }
 .channel-data { overflow-x:auto; }
-.channel-data table { min-width:460px; white-space:nowrap; }
+.channel-data table { min-width:610px; white-space:nowrap; }
+
+#demo { display:contents; }
+.show-demo > :is(.intro, .challenge-field, .challenge-actions) { display:none; }
+#demo h1 { font-size:clamp(29px,3.3vw,49px); }
+#demo .challenge-meta button, #open-demo { color:var(--accent); }
+#demo .challenge-field { cursor:pointer; }
+#demo .intro-copy { min-height:4em; }
+#demo .puzzle-links { min-height:44px; }
+#demo-original { margin-left:auto; }
+@media(max-width:760px) {
+  #demo h1 { font-size:clamp(23px,7vw,32px); }
+  #demo .intro-copy { min-height:3.1em; }
+}

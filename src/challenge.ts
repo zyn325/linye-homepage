@@ -66,6 +66,7 @@ export function mountChallenge(toast: (message: string) => void, sitePath: strin
 
   function render() {
     clearTimeout(timer);
+    get('open-demo').classList.toggle('hidden', !!review || !!user);
     get('puzzle-controls').classList.toggle('hidden', !!review);
     get('puzzle-review').classList.toggle('hidden', !review);
     get('quick-start').classList.toggle('hidden', review?.kind !== 'win' || !!localStorage.getItem('lightpath-ai'));
