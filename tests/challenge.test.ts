@@ -2,9 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { attempt, challenge, puzzleCount, todayNumber } from '../src/game/challenge';
 import { candidates, immediateWinningMoves } from '../src/game/ai';
+import { practice } from '../src/game/tutorial';
 import { key, placeMove, winningPath, type Move } from '../src/game/rules';
 import { activityStats, recordActivity, validEvent, type ActivityEvent } from '../shared/activity';
 import type { AccountStore } from '../shared/accounts';
+
+test('the guest exercise has exactly one win and demonstrates transmission', () => {
+  const wins = candidates(practice).filter(move => placeMove(practice, move).outcome?.winner === 'red');
+  assert.deepEqual(wins, [{ x: 9, y: 2, orientation: '/', side: 'red' }]);
+  const path = placeMove(practice, wins[0]).outcome!.path;
+  assert.ok(path.some(p => p.action === 'transmit' && p.x === 3 && p.y === 9));
+});
 
 test('each endgame has one distinct winning square, multiple false hits and a real blue threat', () => {
   const boards = new Set<string>();
@@ -67,7 +75,9 @@ test('activity deduplicates both seats, retries, returning guests and expires a 
   assert.equal(validEvent({...event,game:'unexpected'}),false);
   assert.equal(validEvent(event),true);
   await recordActivity(store,now-1,event,true);
-  for (const action of ['demo', 'demo', 'learned'] as const) {
+  await recordActivity(store,now-1,{...event,event:'visit',slow:true},true);
+  await recordActivity(store,now,{...event,event:'visit',slow:false},true);
+  for (const action of ['demo', 'demo', 'learned', 'practice', 'cleared', 'cleared'] as const) {
     const sample = { ...event, event: action };
     assert.equal(validEvent(sample), true);
     await recordActivity(store,now-1,sample,true);
@@ -81,7 +91,8 @@ test('activity deduplicates both seats, retries, returning guests and expires a 
   for (let i=0;i<2;i++) await recordActivity(store,now,{...event,event:'finish'},false);
   await recordActivity(store,now,{...event,source:'direct',mode:'ai',game:'2'.repeat(32)},false);
   const {week,days,channels} = await activityStats(store,now);
-  assert.deepEqual(week,{demos:1,learned:1,gates:1,multi:1,visits:2,tried:1,solved:1,shares:0,players:2,guests:1,completed:1,repeat:1,ai:1,friend:1});
+  assert.deepEqual(week,{timed:1,slow:1,practiced:1,cleared:1,demos:1,learned:1,gates:1,multi:1,visits:2,tried:1,solved:1,shares:0,players:2,guests:1,completed:1,repeat:1,ai:1,friend:1});
+  assert.equal(days.at(-1)?.slow,0);
   assert.equal(days.at(-1)?.returned,1);
   assert.equal(channels.find(c => c.label === 'B 站')?.players,1);
   assert.equal((await activityStats(store,now+7*86400_000)).week.visits,0);

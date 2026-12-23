@@ -9,11 +9,12 @@ export function mountAdmin(openLogin: () => void) {
     <div class="admin-chart-heading"><h2>实际游玩</h2><select id="activity-range" aria-label="统计时段"><option value="week">近 7 天</option><option value="today">今天</option></select></div>
     <p id="activity-notice" class="form-note"></p>
     <div id="activity-metrics" class="admin-metrics"></div>
+    <p id="activity-speed" class="form-note"></p>
     <p id="activity-return"></p>
     <div class="admin-daily channel-data"><h3>从哪里来 · 近 7 天首次来源</h3>
-    <table><thead><tr><th>渠道</th><th>访问</th><th>试玩</th><th>完成试玩</th><th>点登录</th><th>答题</th><th>解开</th><th>≥2题</th><th>落子</th><th>完赛</th></tr></thead><tbody id="activity-channels"></tbody></table></div>
+    <table><thead><tr><th>渠道</th><th>访问</th><th>试玩</th><th>完成试玩</th><th>尝试练习</th><th>通过练习</th><th>落子</th><th>完赛</th><th>点登录</th><th>答题</th><th>解开</th><th>≥2题</th></tr></thead><tbody id="activity-channels"></tbody></table></div>
     <details class="admin-daily"><summary>查看每日游玩</summary><table><thead><tr><th>日期</th><th>访问</th><th>答题</th><th>落子</th><th>游客</th><th>完赛</th></tr></thead><tbody id="activity-days"></tbody></table></details>
-    <p class="form-note">北京时间，按浏览器去重估算。试玩按新手演示首次放镜计算，完成试玩指走到获胜示例。点登录指从残局点击登录挑战，≥2题指解开至少两道不同的题。游客指曾以游客身份落子的浏览器。正式对局亲手落镜才计入游玩，完赛包含认输与和棋。同局两位好友算一局。关闭统计、离线或切换设备会影响结果。仅统计升级后的活动。</p>
+    <p class="form-note">北京时间，按浏览器去重估算。试玩按新手演示首次放镜计算，完成试玩指走到获胜示例。练习指免注册的四镜题，答题指登录后的正式残局。点登录指从残局点击登录挑战，≥2题指解开至少两道不同的题。游客指曾以游客身份落子的浏览器。正式对局亲手落镜才计入游玩，完赛包含认输与和棋。同局两位好友算一局。关闭统计、离线或切换设备会影响结果。仅统计升级后的活动。</p>
   </section><h2>账号注册</h2><div class="admin-metrics"><article><span>总注册人数</span><strong id="admin-total">—</strong></article><article><span>今日新增</span><strong id="admin-today">—</strong></article><article><span>近 7 天新增</span><strong id="admin-week">—</strong></article></div>
   <div class="admin-chart-heading"><h2>近 30 天注册趋势</h2><span>包含今天</span></div><div id="admin-chart" role="img" aria-label="近30天每日注册人数"></div><p id="admin-empty" class="form-note hidden">这段时间还没有新注册，发布视频后再来看看。</p>
   <details class="admin-daily"><summary>查看每日明细</summary><table><thead><tr><th>日期</th><th>新增人数</th></tr></thead><tbody id="admin-daily"></tbody></table></details>
@@ -69,10 +70,13 @@ export function mountAdmin(openLogin: () => void) {
     const yesterday = data.days.at(-2)!;
     function updateMetrics() {
       const stats = range.value === 'today' ? today : data.week;
+      $('#activity-speed').textContent = stats.timed
+        ? `首屏加载超过 5 秒的有 ${stats.slow} / ${stats.timed}（${Math.round(100 * stats.slow / stats.timed)}%）。按浏览器首次成功上报的前台加载计，提前离开的访客无法统计。`
+        : '等待首屏加载数据';
       const metrics = {
-        '访问': stats.visits, '尝试答题': stats.tried, '解开题目': stats.solved, '分享或复制': stats.shares,
-        '实际落子': stats.players, '其中游客': stats.guests, '完成对局': stats.completed, '至少玩两局': stats.repeat,
-        '人机局数': stats.ai, '好友局数': stats.friend
+        '访问': stats.visits, '开始试玩': stats.demos, '完成试玩': stats.learned, '尝试练习': stats.practiced, '通过练习': stats.cleared,
+        '实际落子': stats.players, '其中游客': stats.guests, '完成对局': stats.completed, '至少玩两局': stats.repeat, '分享或复制': stats.shares,
+        '人机局数': stats.ai, '好友局数': stats.friend, '尝试答题': stats.tried, '解开题目': stats.solved, '解开至少两题': stats.multi
       };
       $('#activity-metrics').replaceChildren(...Object.entries(metrics).map(([name,count]) => {
         const card = document.createElement('article');
@@ -94,7 +98,7 @@ export function mountAdmin(openLogin: () => void) {
       }
       return row;
     }
-    $('#activity-channels').replaceChildren(...data.channels.map(s => tableRow([s.label,s.visits,s.demos,s.learned,s.gates,s.tried,s.solved,s.multi,s.players,s.completed])));
+    $('#activity-channels').replaceChildren(...data.channels.map(s => tableRow([s.label,s.visits,s.demos,s.learned,s.practiced,s.cleared,s.players,s.completed,s.gates,s.tried,s.solved,s.multi])));
     $('#activity-days').replaceChildren(...data.days.slice().reverse().map(s => tableRow([s.date,s.visits,s.tried,s.players,s.guests,s.completed])));
   }
   async function refresh() {

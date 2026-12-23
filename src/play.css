@@ -172,8 +172,11 @@ footer { align-items:center; }
 #demo .challenge-meta button, #open-demo { color:var(--accent); }
 #demo .challenge-field { cursor:pointer; }
 #demo .intro-copy { min-height:4em; }
-#demo .puzzle-links { min-height:44px; }
-#demo-original { margin-left:auto; }
+#demo .puzzle-links { min-height:44px; gap:12px; }
+#ray-switch { display:block; color:var(--accent); font-size:13px; min-height:40px; }
+#demo :is(#practice-slash, #practice-backslash) { font-size:24px; flex:.7; }
+#demo .orientation.active { color:var(--accent); }
+#demo .primary:disabled { opacity:.65; }
 @media(max-width:760px) {
   #demo h1 { font-size:clamp(23px,7vw,32px); }
   #demo .intro-copy { min-height:3.1em; }

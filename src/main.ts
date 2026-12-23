@@ -11,7 +11,7 @@ import { createBoard, type BoardView } from './board';
 import { difficultyNames, parseDifficulty, type Difficulty } from './game/ai';
 import { lessons, lessonState } from './game/tutorial';
 import { invitationCode } from './game/invitation';
-import { emptyGame, legalMove, other, placeMove, restoreGame, type GameState, type Orientation, type Side } from './game/rules';
+import { emptyGame, legalMove, other, placeMove, restoreGame, winningPath, type GameState, type Orientation, type Side } from './game/rules';
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const sitePath = location.pathname.startsWith('/admin') ? '/' : new URL('.', location.href).pathname;
@@ -78,7 +78,8 @@ $('#app').innerHTML = `
       <div id="tutorial-controls" class="tutorial-controls hidden"><div class="lesson-progress" id="lesson-progress"></div><p id="lesson-hint"></p><button id="lesson-next" class="primary full hidden">下一课 →</button><button id="lesson-reset" class="text-button">重试这一课 ↻</button></div><div id="move-controls"><p class="field-label">镜面朝向 <span id="selected-coordinate">选择棋盘格子</span></p><div class="orientation-group"><button id="slash" class="orientation active" aria-label="正斜杠镜面" aria-pressed="true"><span>╱</span><small>正斜镜</small></button><button id="backslash" class="orientation" aria-label="反斜杠镜面" aria-pressed="false"><span>╲</span><small>反斜镜</small></button></div><button id="confirm-move" class="primary full" disabled>确认落子 <span>↗</span></button></div>
       <div id="room-controls" class="hidden"><div class="room-code">房间号 <strong id="room-code"></strong></div><button id="ready" class="primary full">准备开始</button></div>
       <div id="draw-request" class="notice hidden"><p>对手提出和棋</p><button id="accept-draw" class="small-button">同意</button><button id="decline-draw" class="text-button">继续对局</button></div>
-      <button id="restart" class="primary full hidden">再来一局 ↗</button><label id="path-toggle" class="path-toggle hidden"><input type="checkbox" checked /> 显示获胜光路（虚线镜为透射）</label>
+      <button id="restart" class="primary full hidden">再来一局 ↗</button><label id="path-toggle" class="path-toggle hidden"><input type="checkbox" checked /> 显示光路（虚线镜为透射）</label>
+      <button id="ray-switch" class="text-button hidden"></button>
       <section id="ray-review" class="ray-review hidden" aria-label="获胜光路讲解"><p class="field-label">这束光如何抵达 <span id="ray-position"></span></p><p id="ray-description" aria-live="polite"></p><div class="ray-buttons"><button id="ray-prev" class="text-button" aria-label="上一个光路节点">← 上一步</button><button id="ray-play" class="text-button">播放光路 ▷</button><button id="ray-next" class="text-button" aria-label="下一个光路节点">下一步 →</button></div><button id="ray-full" class="text-button">查看完整光路</button></section><div class="secondary-actions"><button id="undo" class="text-button">↶ 悔棋</button><button id="offer-draw" class="text-button">和棋</button><button id="resign" class="text-button">认输</button></div>
       <details class="history"><summary>落子记录 <span id="history-count">0</span></summary><ol id="history-list"></ol></details>
       <p class="panel-tip">己方镜子可反射或透射<br>对方镜子必须反射</p></aside></div>
@@ -124,7 +125,10 @@ let lastMessageAt = 0;
 let pending = false;
 let pendingTimer = 0;
 let sessionWasConnected = false;
-const replayNodes = () => state.outcome?.path.filter((step, index, path) => index === 0 || index === path.length - 1 || step.action) ?? [];
+let alternatePath: ReturnType<typeof winningPath> = null;
+let showAlternate = false;
+const replayPath = () => showAlternate ? alternatePath : state.outcome?.path;
+const replayNodes = () => replayPath()?.filter((step, index, path) => index === 0 || index === path.length - 1 || step.action) ?? [];
 function stopReplay() { clearInterval(replayTimer); replayTimer = 0; }
 function clearPending() { pending = false; clearTimeout(pendingTimer); }
 function inviteURL() { return `${serviceOrigin}${serviceOrigin === location.origin ? sitePath : '/'}?room=${room?.code ?? ''}`; }
@@ -158,6 +162,7 @@ function syncAccount(user: AccountUser | null) {
     // Password changes rotate the cookie. Rebind the socket to the new session.
     connect(connectionAction);
   }
+  if (user && changedIdentity) demo.dismissWelcome();
   if (user) nickname = user.username;
   else if (changedIdentity) nickname = localStorage.getItem('lightpath-guest-name') || '旅光者';
   if (user || changedIdentity) localStorage.setItem('lightpath-name', nickname);
@@ -288,6 +293,7 @@ function send(type: string, extra: Record<string, unknown> = {}) {
   update();
 }
 function showPlay() {
+  demo.close();
   if (!playVisible || mode === 'tutorial') window.scrollTo(0,0);
   playVisible = true;
   $('#home').classList.add('hidden');
@@ -300,19 +306,29 @@ function update() {
   $('#play').classList.toggle('solved', lessonSolved && tutorial);
   const lesson = lessons[lessonIndex];
   const ended = !!state.outcome;
-  const key = state.outcome ? JSON.stringify(state.outcome) + state.moves.length : '';
-  if (key !== resultKey) { resultKey = key; stopReplay(); replayIndex = -1; $<HTMLInputElement>('#path-toggle input').checked = true; }
+  const key = state.outcome ? JSON.stringify(state) : '';
+  const last = state.moves.at(-1);
+  if (key !== resultKey) {
+    resultKey = key;
+    stopReplay();
+    replayIndex = -1;
+    showAlternate = false;
+    alternatePath = state.outcome?.reason === 'connection' && last && last.side !== state.outcome.winner
+      ? winningPath(state.moves, last.side) : null;
+    $<HTMLInputElement>('#path-toggle input').checked = true;
+  }
   const waiting = mode === 'friend' && !room?.started;
   const opponentOnline = mode === 'ai' || !!room?.players[other(human)]?.online;
   const interactive = playVisible && !ended && !waiting && !thinking && !pending && (!tutorial || !lessonSolved) && state.turn === human && (mode !== 'friend' || (online && opponentOnline));
   const nodes = replayNodes();
-  const path = state.outcome?.path;
+  const path = replayPath();
+  const raySide = showAlternate ? last?.side : state.outcome?.winner;
   const replayNode = replayIndex >= 0 ? nodes[replayIndex] : null;
   board?.update({ state, selected, orientation, side: human, interactive,
     showRays: tutorial || $<HTMLInputElement>('#path-toggle input').checked,
     highlight: tutorial && !lessonSolved ? lesson.target : undefined,
-    rayPath: tutorial && lessonSolved && lesson.path ? lesson.path : undefined,
-    raySide: tutorial ? 'red' : undefined,
+    rayPath: tutorial && lessonSolved && lesson.path ? lesson.path : path ?? undefined,
+    raySide: tutorial ? 'red' : raySide === 'draw' ? undefined : raySide,
     rayLimit: replayNode && path ? path.indexOf(replayNode) + 1 : undefined });
   $('#mode-label').textContent = tutorial ? `新手练习 · ${lessonIndex + 1} / ${lessons.length}` : mode === 'ai' ? `人机对战 · ${difficultyNames[difficulty]}` : '好友对战';
   $('#move-count').textContent = ended ? `共 ${state.moves.length} 手` : `第 ${state.moves.length + 1} 手`;
@@ -324,17 +340,44 @@ function update() {
     $(`#${side}-active`).classList.toggle('active', !ended && !waiting && state.turn === side);
   }
   let kicker = '轮到你了'; let title = '让光走向何处？'; let copy = '选择空格，放置一面镜子。';
-  if (ended) {
+  if (state.outcome) {
+    const { winner, reason } = state.outcome;
     kicker = '对局结束';
-    title = state.outcome!.winner === 'draw' ? '这一局，平分秋色。' : state.outcome!.winner === human ? '你找到了光的出路。' : '对手的光先到了。';
-    copy = state.outcome!.reason === 'connection' ? `${sideName(state.outcome!.winner as Side)}击中对方光源，获胜。` : state.outcome!.reason === 'resign' ? `${sideName(state.outcome!.winner as Side)}获胜，对方认输。` : state.outcome!.reason === 'full' ? '棋盘已满，双方均未连通光路。' : state.outcome!.reason === 'no-moves' ? `${sideName(state.turn)}已无合法落子，自动和棋。` : '双方同意和棋。';
+    title = winner === human ? '你赢了！' : '对手赢了';
+    if (winner === 'draw') {
+      title = '这一局，平分秋色。';
+      copy = reason === 'full' ? '棋盘已满，双方均未连通光路。' : reason === 'no-moves'
+        ? `${sideName(state.turn)}已无合法落子，自动和棋。` : '双方同意和棋。';
+    } else if (reason === 'resign') {
+      copy = winner === human ? '对手已认输。' : '你已认输。';
+    } else if (last) {
+      const player = last.side === human ? '你' : '对手';
+      const where = `(${last.x}, ${last.y})`;
+      if (alternatePath) {
+        title = '双方同时命中';
+        copy = `${player}在 ${where} 落了最后一手，两条光路同时接通。最后落子的人输。`;
+      } else if (last.side !== winner) {
+        copy = `${player}在 ${where} 放的镜子让${sideName(winner)}的光击中了${sideName(last.side)}光源。`;
+      } else {
+        copy = `${player}在 ${where} 放的镜子接通了${sideName(winner)}光路。点「播放光路」看每次转弯。`;
+      }
+    }
   } else if (waiting) { kicker = '房间已创建'; title = room?.players.blue ? '准备好就开始。' : '等一位同行者。'; copy = room?.players.blue ? '双方点击准备后开始，红方先行。' : '复制邀请链接，分享给你的朋友。'; }
   else if (mode === 'friend' && (!online || !opponentOnline)) { kicker = '连接恢复中'; title = online ? '等待对手回来。' : '正在重新连接。'; copy = '棋盘已经保存，连接恢复后继续。'; }
   else if (thinking || state.turn !== human) { kicker = thinking ? '电脑正在思考' : '对手回合'; title = thinking ? '光正在寻找方向…' : '静候下一面镜子。'; copy = thinking ? '推演进攻，也留意你的光路。' : '你可以观察棋盘，规划下一步。'; }
   if (mode === 'friend' && ended && room?.rematch.includes(other(human)) && !room.rematch.includes(human)) copy += ' 对手想再来一局，点击下方按钮即可开始。';
   if (mode === 'friend' && pending) copy = '正在确认操作，请稍候…';
   if (tutorial) { kicker = `第 ${lessonIndex + 1} 课 / 共 ${lessons.length} 课`; title = lessonSolved ? '这一课，你学会了。' : lesson.title; copy = lessonSolved ? lesson.success : lesson.description; }
-  const last = state.moves.at(-1);
+  if (interactive && mode === 'ai' && difficulty === 'easy' && state.moves.length < 4) {
+    const red = human === 'red';
+    if (state.moves.length < 2) {
+      title = red ? '红光能向上或向左出发' : '蓝光能向下或向右出发';
+      copy = red ? '试试在 (5, 11) 放 ╱ 镜，让红光向右走。' : '从蓝色光源向下看，试试用 ╱ 镜把蓝光引向左边。';
+    } else {
+      title = red ? '从右边或下方击中蓝方' : '从左边或上方击中红方';
+      copy = '沿着光路放下一面镜子。遇到自己的镜子，光也可以直行。';
+    }
+  }
   $('#last-move').textContent = last ? `上一手 · ${sideName(last.side)} (${last.x}, ${last.y}) ${last.orientation}　方框标记` : tutorial ? '金色方框是本课练习位置' : '选择格子 → 选择镜面 → 确认落子';
   $('#tutorial-controls').classList.toggle('hidden', !tutorial);
   $('#lesson-hint').textContent = lesson.hint;
@@ -369,9 +412,12 @@ function update() {
   $('#ray-play').textContent = replayTimer ? '暂停 Ⅱ' : '播放光路 ▷';
   $<HTMLButtonElement>('#ray-prev').disabled = replayIndex === 0;
   $<HTMLButtonElement>('#ray-next').disabled = replayIndex === nodes.length - 1;
-  const winner = state.outcome?.winner;
+  $('#ray-switch').classList.toggle('hidden', !alternatePath || tutorial);
+  if (alternatePath && last) {
+    $('#ray-switch').textContent = showAlternate ? '看获胜光路 →' : `看${sideName(last.side)}的光路 →`;
+  }
   const event = replayNode;
-  $('#ray-description').textContent = event && path ? replayIndex === 0 ? `${sideName(winner as Side)}光源出发。` : replayIndex === nodes.length - 1 ? '从开放侧进入对方光源，光路连通。' : `(${event.x}, ${event.y}) ${event.action === 'transmit' ? '透过己方镜子，继续直行。' : '镜面反射，转向 90°。'}` : path?.length ? `这条获胜光路经过 ${path.filter(step => step.action === 'reflect').length} 次反射、${path.filter(step => step.action === 'transmit').length} 次透射。可逐步查看。` : '';
+  $('#ray-description').textContent = event && path ? replayIndex === 0 ? `${sideName(raySide as Side)}光源出发。` : replayIndex === nodes.length - 1 ? '从开放侧进入对方光源，光路连通。' : `(${event.x}, ${event.y}) ${event.action === 'transmit' ? '透过己方镜子，继续直行。' : '镜面反射，转向 90°。'}` : path?.length ? `${sideName(raySide as Side)}光路经过 ${path.filter(step => step.action === 'reflect').length} 次反射、${path.filter(step => step.action === 'transmit').length} 次透射。可逐步查看。` : '';
   $('.secondary-actions').classList.toggle('hidden', tutorial);
   $('.history').classList.toggle('hidden', tutorial);
   $('#undo').classList.toggle('hidden', mode !== 'ai');
@@ -531,6 +577,10 @@ function setReplay(index: number) {
 }
 $('#ray-prev').onclick = () => setReplay(replayIndex < 0 ? replayNodes().length - 2 : replayIndex - 1);
 $('#ray-next').onclick = () => setReplay(replayIndex < 0 ? 0 : replayIndex + 1);
+$('#ray-switch').onclick = () => {
+  showAlternate = !showAlternate;
+  $('#ray-full').click();
+};
 $('#ray-full').onclick = () => { stopReplay(); replayIndex = -1; $<HTMLInputElement>('#path-toggle input').checked = true; update(); };
 $('#ray-play').onclick = () => {
   if (replayTimer) { stopReplay(); update(); return; }
@@ -615,7 +665,7 @@ $('#metrics-switch').onclick = () => {
 };
 showTrackingChoice();
 const puzzles = mountChallenge(toast, sitePath, accounts);
-mountDemo();
+const demo = mountDemo(toast);
 track('visit');
 void initialize();
 update();

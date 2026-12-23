@@ -1,4 +1,13 @@
-import { emptyGame, type GameState, type Move, type RayStep } from './rules';
+import { emptyGame, placeMove, type GameState, type Move, type RayStep } from './rules';
+
+// A separate, unranked position for applying the demo's transmission rule.
+const practiceMoves: Move[] = [
+  { x: 1, y: 9, orientation: '/', side: 'red' },
+  { x: 1, y: 2, orientation: '\\', side: 'blue' },
+  { x: 3, y: 9, orientation: '\\', side: 'red' },
+  { x: 11, y: 5, orientation: '/', side: 'blue' }
+];
+export const practice = practiceMoves.reduce(placeMove, emptyGame());
 
 export interface Lesson {
   title: string;

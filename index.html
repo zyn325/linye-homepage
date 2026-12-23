@@ -4,11 +4,24 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#11191b" />
-    <meta name="description" content="每天一道光路棋残局。只放一面镜子，找出红方唯一的一步杀。完整 13×13 棋盘，登录挑战解题榜，游客可玩人机与好友在线对战。" />
+    <meta name="description" content="只放一面镜子，让红光击中蓝方，还得躲过反杀。免注册试玩光路棋，挑战人机、邀请好友，登录解开每日残局。" />
     <title>光路棋 · 每日一题与双人对战</title>
+    <style>
+      body { background:#11191b; margin:0; }
+      .boot { display:grid; place-content:center; min-height:92vh; padding:0 20px; text-align:center; color:#eee9dd; font:15px/1.8 sans-serif; }
+      .boot strong { color:#e8c995; font:32px serif; letter-spacing:4px; }
+      .boot small { color:#96a4a2; }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div class="boot" role="status">
+        <strong>光路棋</strong>
+        <p>自己的镜子可以透光，<br>对手的镜子一定会让光转弯。</p>
+        <small>正在铺开棋盘…</small>
+        <noscript>请开启 JavaScript 后重新加载游戏。</noscript>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

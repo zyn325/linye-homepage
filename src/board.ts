@@ -22,6 +22,8 @@ export function createBoard(parent: HTMLElement, onSelect: (x: number, y: number
   canvas.width = canvas.height = DIM * 2;
   canvas.style.width = canvas.style.height = '100%';
   canvas.style.touchAction = 'manipulation';
+  canvas.style.userSelect = 'none';
+  canvas.style.setProperty('-webkit-tap-highlight-color', 'transparent');
   parent.append(canvas);
   const g = canvas.getContext('2d')!;
   g.scale(2,2);

@@ -17,6 +17,7 @@ export function track(event: ActivityEvent['event'], mode?: ActivityEvent['mode'
     const visitor = localStorage.getItem('lightpath-visitor') || randomId();
     localStorage.setItem('lightpath-visitor', visitor);
     const data: ActivityEvent = { visitor, source, event, mode, game, puzzle };
+    if (event === 'visit' && !document.hidden) data.slow = performance.now() > 5000;
     void fetch('/api/activity', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data), keepalive: true }).then(response => {
         if (!response.ok) sent.delete(key);
