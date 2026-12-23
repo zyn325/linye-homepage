@@ -7,7 +7,8 @@ import { activityStats, recordActivity, validEvent, type ActivityEvent } from '.
 import type { AccountStore } from '../shared/accounts';
 
 test('each endgame has one distinct winning square, multiple false hits and a real blue threat', () => {
-  const solutions = new Set<string>();
+  const boards = new Set<string>();
+  const originalSolutions = new Set<string>();
   for (let number = 1; number <= puzzleCount; number++) {
     const { board } = challenge(number);
     assert.equal(board.turn, 'red');
@@ -40,9 +41,12 @@ test('each endgame has one distinct winning square, multiple false hits and a re
     assert.deepEqual(immediateWinningMoves(board.moves, 'red'), wins);
     assert.ok(traps.size >= 2);
     assert.ok(counter);
-    solutions.add(key(wins[0].x, wins[0].y));
+    boards.add(board.moves.map(m => m.side + key(m.x, m.y) + m.orientation).sort().join(' '));
+    if (number <= 84) originalSolutions.add(key(wins[0].x, wins[0].y));
   }
-  assert.equal(solutions.size, puzzleCount);
+  assert.equal(originalSolutions.size, 84);
+  assert.equal(boards.size, puzzleCount);
+  assert.ok(puzzleCount >= 365);
 });
 
 test('the daily puzzle changes at Beijing midnight', () => {
@@ -63,12 +67,16 @@ test('activity deduplicates both seats, retries, returning guests and expires a 
   assert.equal(validEvent({...event,game:'unexpected'}),false);
   assert.equal(validEvent(event),true);
   await recordActivity(store,now-1,event,true);
-  await recordActivity(store,now,{...event,event:'solve'},true);
+  await recordActivity(store,now-1,{...event,event:'gate'},true);
+  await recordActivity(store,now-1,{...event,event:'solve',puzzle:1},false);
+  await recordActivity(store,now,{...event,event:'solve',puzzle:1},false);
+  assert.equal((await activityStats(store,now)).week.multi,0);
+  await recordActivity(store,now,{...event,event:'solve',puzzle:2},false);
   await recordActivity(store,now,{...event,visitor:'b'.repeat(32),source:'friend'},false);
   for (let i=0;i<2;i++) await recordActivity(store,now,{...event,event:'finish'},false);
   await recordActivity(store,now,{...event,source:'direct',mode:'ai',game:'2'.repeat(32)},false);
   const {week,days,channels} = await activityStats(store,now);
-  assert.deepEqual(week,{visits:2,tried:1,solved:1,shares:0,players:2,guests:1,completed:1,repeat:1,ai:1,friend:1});
+  assert.deepEqual(week,{gates:1,multi:1,visits:2,tried:1,solved:1,shares:0,players:2,guests:1,completed:1,repeat:1,ai:1,friend:1});
   assert.equal(days.at(-1)?.returned,1);
   assert.equal(channels.find(c => c.label === 'B 站')?.players,1);
   assert.equal((await activityStats(store,now+7*86400_000)).week.visits,0);

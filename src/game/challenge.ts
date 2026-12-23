@@ -6,14 +6,19 @@ import { positions } from './positions';
 export const puzzleCount = positions.length;
 
 export function todayNumber(now = Date.now()) {
-  return beijingDay(now) % puzzleCount + 1;
+  // Keep the existing December 23 puzzle when extending the rotation.
+  const offset = beijingDay(now) - beijingDay(Date.parse('2026-12-23T00:00:00+08:00')) + 62;
+  return ((offset % puzzleCount) + puzzleCount) % puzzleCount + 1;
 }
 
 export function challenge(number: number) {
   let board = emptyGame();
-  for (const token of positions[number - 1].split(' ')) {
-    const [x, y] = token.slice(0, -1).split(',').map(Number);
-    const orientation = token.endsWith('/') ? '/' : '\\';
+  const position = positions[number - 1];
+  for (let i = 0; i < position.length; i += 2) {
+    const column = position[i].toUpperCase();
+    const x = column.charCodeAt(0) - 64;
+    const y = parseInt(position[i + 1], 16);
+    const orientation = position[i] === column ? '/' : '\\';
     board = placeMove(board, { x, y, orientation, side: board.turn });
   }
   return { number, board };

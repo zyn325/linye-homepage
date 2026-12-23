@@ -85,7 +85,7 @@ const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js
 const vite = production ? null : await (await import('vite')).createServer({ server: { middlewareMode: true }, appType: 'spa' });
 const server = createServer(async (req, res) => {
   const pathname = new URL(req.url || '/', 'http://localhost').pathname;
-  if (pathname === '/api/activity' || (pathname.startsWith('/api/auth/') || pathname.startsWith('/api/admin/'))) {
+  if (pathname === '/api/activity' || pathname.startsWith('/api/auth/') || pathname.startsWith('/api/admin/') || pathname.startsWith('/api/puzzles/')) {
     try {
       let body = '';
       for await (const chunk of req) { body += chunk; if (body.length > 4096) throw new AccountError('请求内容过长', 413); }

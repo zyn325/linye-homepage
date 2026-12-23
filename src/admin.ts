@@ -10,10 +10,10 @@ export function mountAdmin(openLogin: () => void) {
     <p id="activity-notice" class="form-note"></p>
     <div id="activity-metrics" class="admin-metrics"></div>
     <p id="activity-return"></p>
-    <div class="admin-daily"><h3>从哪里来 · 近 7 天首次来源</h3>
-    <table><thead><tr><th>渠道</th><th>访问</th><th>答题</th><th>落子</th><th>完赛</th></tr></thead><tbody id="activity-channels"></tbody></table></div>
+    <div class="admin-daily channel-data"><h3>从哪里来 · 近 7 天首次来源</h3>
+    <table><thead><tr><th>渠道</th><th>访问</th><th>点登录</th><th>答题</th><th>解开</th><th>≥2题</th><th>落子</th><th>完赛</th></tr></thead><tbody id="activity-channels"></tbody></table></div>
     <details class="admin-daily"><summary>查看每日游玩</summary><table><thead><tr><th>日期</th><th>访问</th><th>答题</th><th>落子</th><th>游客</th><th>完赛</th></tr></thead><tbody id="activity-days"></tbody></table></details>
-    <p class="form-note">北京时间，按浏览器去重估算。游客指曾以游客身份落子的浏览器。正式对局亲手落镜才计入游玩，完赛包含认输与和棋。同局两位好友算一局。关闭统计、离线或切换设备会影响结果。仅统计升级后的活动。</p>
+    <p class="form-note">北京时间，按浏览器去重估算。点登录指从残局点击登录挑战，≥2题指解开至少两道不同的题。游客指曾以游客身份落子的浏览器。正式对局亲手落镜才计入游玩，完赛包含认输与和棋。同局两位好友算一局。关闭统计、离线或切换设备会影响结果。仅统计升级后的活动。</p>
   </section><h2>账号注册</h2><div class="admin-metrics"><article><span>总注册人数</span><strong id="admin-total">—</strong></article><article><span>今日新增</span><strong id="admin-today">—</strong></article><article><span>近 7 天新增</span><strong id="admin-week">—</strong></article></div>
   <div class="admin-chart-heading"><h2>近 30 天注册趋势</h2><span>包含今天</span></div><div id="admin-chart" role="img" aria-label="近30天每日注册人数"></div><p id="admin-empty" class="form-note hidden">这段时间还没有新注册，发布视频后再来看看。</p>
   <details class="admin-daily"><summary>查看每日明细</summary><table><thead><tr><th>日期</th><th>新增人数</th></tr></thead><tbody id="admin-daily"></tbody></table></details>
@@ -94,7 +94,7 @@ export function mountAdmin(openLogin: () => void) {
       }
       return row;
     }
-    $('#activity-channels').replaceChildren(...data.channels.map(s => tableRow([s.label,s.visits,s.tried,s.players,s.completed])));
+    $('#activity-channels').replaceChildren(...data.channels.map(s => tableRow([s.label,s.visits,s.gates,s.tried,s.solved,s.multi,s.players,s.completed])));
     $('#activity-days').replaceChildren(...data.days.slice().reverse().map(s => tableRow([s.date,s.visits,s.tried,s.players,s.guests,s.completed])));
   }
   async function refresh() {

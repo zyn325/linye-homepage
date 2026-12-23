@@ -40,13 +40,26 @@ $('#app').innerHTML = `
           <button id="puzzle-retry" class="primary">再试一次</button>
         </div>
         <p id="puzzle-result" role="status"></p>
+        <button id="puzzle-sync" class="text-button hidden"></button>
         <div class="puzzle-links">
+          <button id="puzzle-rank" class="text-button">解题榜</button>
           <button id="puzzle-hint" class="text-button">给点提示</button>
           <button id="puzzle-share" class="text-button">分享本题 ↗</button>
-          <button id="quick-start" class="hidden">来一局入门人机</button>
+          <button id="quick-start" class="hidden">挑战人机</button>
           <button id="puzzle-next" class="text-button">换一题 →</button>
         </div>
       </div>
+      <dialog id="rank-dialog" aria-labelledby="rank-title">
+        <button id="rank-close" class="dialog-close" aria-label="关闭排行榜">×</button>
+        <p class="eyebrow">每日一题</p>
+        <h2 id="rank-title">解题排行榜</h2>
+        <p class="form-note">每题只计一次，同分并列。展示前 100 位玩家。</p>
+        <p id="rank-status" role="status"></p>
+        <div class="rank-scroll">
+          <table><thead><tr><th>名次</th><th>玩家</th><th>解开题数</th></tr></thead><tbody id="rank-rows"></tbody></table>
+        </div>
+        <button id="rank-refresh" class="text-button">刷新榜单 ↻</button>
+      </dialog>
       <div class="game-modes">
         <div class="mode-cards">
           <button class="mode-card" id="open-ai"><span class="mode-icon">✳</span><span><strong>人机对战</strong><small>游客直接开局</small></span><b>↗</b></button>
@@ -131,6 +144,7 @@ function difficultyNote() {
 function syncAccount(user: AccountUser | null) {
   const changedIdentity = (accountUser?.id ?? null) !== (user?.id ?? null);
   accountUser = user;
+  puzzles.setUser(user);
   $('#admin-link').classList.toggle('hidden', !user?.isAdmin);
   if (typeof adminPage !== 'undefined' && location.pathname.replace(/\/$/, '') === '/admin') void adminPage.refresh();
   if (changedIdentity && mode === 'friend') {
@@ -537,7 +551,7 @@ $('#home-back').onclick = () => {
   stopAI(); closeConnection(); stopReplay(); playVisible = false;
   $('#quick-start').classList.add('hidden');
   addResume();
-  $('#play').classList.add('hidden'); $('#home').classList.remove('hidden'); history.replaceState(null, '', puzzleURL());
+  $('#play').classList.add('hidden'); $('#home').classList.remove('hidden'); history.replaceState(null, '', puzzles.url());
 };
 $('#rules-open').onclick = () => ($('#rules-dialog') as HTMLDialogElement).showModal();
 $('#rules-close').onclick = () => ($('#rules-dialog') as HTMLDialogElement).close();
@@ -598,7 +612,7 @@ $('#metrics-switch').onclick = () => {
   showTrackingChoice();
 };
 showTrackingChoice();
-const puzzleURL = mountChallenge(toast, sitePath);
+const puzzles = mountChallenge(toast, sitePath, accounts);
 track('visit');
 void initialize();
 update();

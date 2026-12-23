@@ -144,3 +144,24 @@ footer { align-items:center; }
 
 .puzzle-links #quick-start { font-size:13px; color:#172427; background:var(--accent); border:none; border-radius:7px; padding:8px 12px; min-height:40px; }
 @media(max-width:360px) { .puzzle-links #quick-start { font-size:12px; padding:7px; } }
+
+#puzzle-rank, #puzzle-sync, #rank-refresh { color:var(--accent); font-weight:600; }
+#rank-dialog { width:min(440px,94vw); max-height:92dvh; overflow:auto; border-radius:14px; }
+#rank-dialog h2 { margin-bottom:10px; }
+#rank-status { color:var(--accent); margin:20px 0; line-height:1.6; font-size:14px; }
+.rank-scroll { max-height:45dvh; overflow:auto; }
+.rank-scroll table { width:100%; border-collapse:collapse; font-size:14px; text-align:left; }
+.rank-scroll th { position:sticky; top:0; background:#1a2627; font-size:12px; color:var(--muted); }
+.rank-scroll :is(th,td) { padding:12px 8px; border-bottom:1px solid var(--line); }
+.rank-scroll :is(th,td):last-child { text-align:right; white-space:nowrap; }
+.rank-scroll td:nth-child(2) { overflow-wrap:anywhere; }
+.rank-scroll td:first-child { width:54px; font-variant-numeric:tabular-nums; }
+.rank-scroll tr.leading td:first-child { color:var(--accent); font-weight:700; }
+.rank-scroll tr.mine { background:#e8c99510; color:var(--accent); }
+#rank-refresh { margin-top:12px; }
+@media(max-width:360px) {
+  .puzzle-links button { font-size:12px; }
+  #rank-dialog { padding:25px 18px; }
+}
+.channel-data { overflow-x:auto; }
+.channel-data table { min-width:460px; white-space:nowrap; }

@@ -1,5 +1,10 @@
+import { challenge, puzzleCount } from '../src/game/challenge';
+import { legalMove, placeMove, type Move } from '../src/game/rules';
 import { activityStats, recordActivity, validEvent } from './activity';
-export interface AccountUser { id: string; username: string; createdAt: number; isAdmin?: boolean }
+export interface AccountUser { id: string; username: string; createdAt: number; isAdmin?: boolean; solved?: number[] }
+interface PuzzleProgress { username: string; solved: number[] }
+interface Standing { rank: number; username: string; count: number }
+export interface Leaderboard { rows: Standing[]; self: Standing | null }
 interface PasswordHash { salt: string; hash: string; iterations: number }
 interface Session { accountId: string; expiresAt: number; version: number }
 interface User extends AccountUser {
@@ -136,6 +141,51 @@ export class AccountService {
     const secure = request.headers.get('X-Cookie-Secure') === '1';
     return `${secure ? '__Host-' : ''}lightpath-session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${clear ? 0 : SESSION_AGE / 1000}${secure ? '; Secure' : ''}`;
   }
+  private async profile(user: AccountUser): Promise<AccountUser> {
+    const progress = await this.store.get<PuzzleProgress>('puzzles:' + user.id);
+    return { id: user.id, username: user.username, createdAt: user.createdAt, solved: progress?.solved ?? [],
+      ...(await this.isAdmin(user) ? { isAdmin: true } : {}) };
+  }
+  private async solve(identity: AccountIdentity, body: Record<string, unknown>) {
+    if (body.accountId !== identity.id) throw new AccountError('账号已切换，请刷新页面', 409);
+    await this.rate('solve:' + identity.id, 30, 60_000);
+    const { number, x, y, orientation } = body;
+    if (typeof number !== 'number' || !Number.isInteger(number) || number < 1 || number > puzzleCount
+      || typeof x !== 'number' || typeof y !== 'number' || (orientation !== '/' && orientation !== '\\')) {
+      throw new AccountError('题号或落子无效');
+    }
+    const { board } = challenge(number);
+    const move: Move = { x, y, orientation, side: 'red' };
+    if (!legalMove(board.moves, move) || placeMove(board, move).outcome?.winner !== 'red') {
+      throw new AccountError('这一步无法获胜');
+    }
+    const key = 'puzzles:' + identity.id;
+    const progress = await this.store.get<PuzzleProgress>(key) ?? { username: identity.username, solved: [] };
+    if (!progress.solved.includes(number)) {
+      progress.solved.push(number);
+      await this.store.put(key, progress);
+    }
+    return this.json({ solved: progress.solved });
+  }
+  private async leaderboard(identity: AccountIdentity | null): Promise<Leaderboard> {
+    if (!this.store.list) throw new AccountError('排行榜暂时不可用', 503);
+    const standings: Standing[] = [];
+    let startAfter: string | undefined;
+    for (;;) {
+      const page = await this.store.list<PuzzleProgress>({ prefix: 'puzzles:', startAfter, limit: 500 });
+      for (const { username, solved } of page.values()) {
+        standings.push({ username, count: solved.length, rank: 0 });
+      }
+      if (page.size < 500) break;
+      startAfter = [...page.keys()].at(-1);
+    }
+    standings.sort((a, b) => b.count - a.count || a.username.localeCompare(b.username));
+    standings.forEach((row, i) => {
+      const previous = standings[i - 1];
+      row.rank = previous?.count === row.count ? previous.rank : i + 1;
+    });
+    return { rows: standings.slice(0, 100), self: standings.find(row => row.username === identity?.username) ?? null };
+  }
   private async issue(user: User, request: Request, recoveryCode?: string) {
     const secret = randomHex();
     const hash = await digest(secret);
@@ -146,7 +196,7 @@ export class AccountService {
     user.sessions = [...keep, { hash, expiresAt }];
     await this.store.put('user:' + user.id, user);
     await this.store.put<Session>('session:' + hash, { accountId: user.id, expiresAt, version: user.version });
-    return this.json({ user: { ...publicUser(user), ...(await this.isAdmin(user) ? { isAdmin: true } : {}) }, ...(recoveryCode ? { recoveryCode } : {}) }, 200, { 'Set-Cookie': this.cookie(secret, request) });
+    return this.json({ user: await this.profile(user), ...(recoveryCode ? { recoveryCode } : {}) }, 200, { 'Set-Cookie': this.cookie(secret, request) });
   }
   private async revoke(user: User) {
     for (const session of user.sessions) await this.store.delete('session:' + session.hash);
@@ -167,9 +217,12 @@ export class AccountService {
       if (path === '/api/admin/activity') return this.json(await activityStats(this.store, this.now()));
       return this.json(path === '/api/admin/stats' ? await this.stats() : await this.players(new URL(request.url)));
     }
+    if (path === '/api/puzzles/leaderboard' && request.method === 'GET') {
+      return this.json(await this.leaderboard(await this.session(request)));
+    }
     if (path === '/api/auth/me' && request.method === 'GET') {
       const identity = await this.session(request);
-      return this.json({ user: identity ? { id: identity.id, username: identity.username, createdAt: identity.createdAt, ...(await this.isAdmin(identity) ? { isAdmin: true } : {}) } : null });
+      return this.json({ user: identity ? await this.profile(identity) : null });
     }
     if (request.method !== 'POST') throw new AccountError('请求方式不支持', 405);
     const text = await request.text();
@@ -186,6 +239,11 @@ export class AccountService {
         await recordActivity(this.store, this.now(), body, !identity);
       }
       return this.json({ ok: true });
+    }
+    if (path === '/api/puzzles/solve') {
+      const identity = await this.session(request);
+      if (!identity) throw new AccountError('请先登录账号', 401);
+      return this.solve(identity, body);
     }
     await this.rate('all:' + ip, 60, 60_000);
     if (path === '/api/auth/register') {

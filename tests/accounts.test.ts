@@ -7,7 +7,7 @@ function fixture(admin: { username?: string; createdBefore?: number } = {}) {
     async put(key, value) { data.set(key, structuredClone(value)); }, async delete(key) { data.delete(key); }, async list<T>({ prefix, startAfter, limit }: { prefix: string; startAfter?: string; limit: number }) { return new Map([...data.entries()].filter(([key]) => key.startsWith(prefix) && (!startAfter || key > startAfter)).sort(([a], [b]) => a < b ? -1 : 1).slice(0, limit).map(([key, value]) => [key, structuredClone(value) as T])); } };
   const service = new AccountService(store, () => now, admin);
   async function call(action: string, body?: unknown, cookie = '', ip = 'test') {
-    const request = new Request('https://guangluqi.com/api/auth/' + action, { method: body === undefined ? 'GET' : 'POST',
+    const request = new Request('https://guangluqi.com/api/' + (action.startsWith('puzzles/') ? action : 'auth/' + action), { method: body === undefined ? 'GET' : 'POST',
       headers: { Origin: 'https://guangluqi.com', 'Content-Type': 'application/json', Cookie: cookie }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     return service.handle(await accountRequest(request, ip));
   }
@@ -131,4 +131,36 @@ test('player directory is creator-only, paginates without gaps and exposes only 
   assert.equal(ids.length, 105); assert.equal(new Set(ids).size, 105);
   assert.equal((await f.players(cookie, '?after=invalid')).status, 400);
   await f.call('logout', {}, cookie); assert.equal((await f.players(cookie)).status, 401);
+});
+
+test('leaderboard checks the signed-in move and counts distinct wins once across sessions', async () => {
+  const f = fixture();
+  const first = await f.call('register', { username: '玩家一', password });
+  const cookie = cookieFrom(first);
+  const accountId = (await first.json()).user.id;
+  const move = { accountId, number: 1, x: 13, y: 5, orientation: '/' };
+  const solve = (body: unknown) => f.call('puzzles/solve', body, cookie);
+  assert.equal((await f.call('puzzles/solve', move)).status, 401);
+  assert.equal((await solve({ ...move, accountId: 'another' })).status, 409);
+  for (const change of [{ x: 11 }, { number: 0 }, { x: 90 }, { orientation: '3' }, { number: 1.5 }]) {
+    assert.equal((await solve({ ...move, ...change })).status, 400);
+  }
+  assert.deepEqual((await (await f.call('puzzles/leaderboard')).json()).rows, []);
+  for (const result of await Promise.all([solve(move), solve(move)])) {
+    assert.deepEqual(await result.json(), { solved: [1] });
+  }
+  const login = await f.call('login', { username: '玩家一', password });
+  assert.deepEqual((await login.json()).user.solved, [1]);
+  const second = await f.call('register', { username: '玩家二', password });
+  await f.call('puzzles/solve', { ...move, accountId: (await second.json()).user.id }, cookieFrom(second));
+  const tied = await (await f.call('puzzles/leaderboard')).json();
+  assert.equal(tied.self, null);
+  assert.deepEqual(tied.rows.map((row: { rank: number }) => row.rank), [1, 1]);
+  const { challenge } = await import('../src/game/challenge');
+  const { immediateWinningMoves } = await import('../src/game/ai');
+  const [win] = immediateWinningMoves(challenge(2).board.moves, 'red');
+  await solve({ ...win, accountId, number: 2 });
+  const ranked = await (await f.call('puzzles/leaderboard', undefined, cookie)).json();
+  assert.deepEqual(ranked.self, { rank: 1, username: '玩家一', count: 2 });
+  assert.deepEqual(ranked.rows, [ranked.self, { rank: 2, username: '玩家二', count: 1 }]);
 });

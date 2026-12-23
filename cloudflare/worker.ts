@@ -54,8 +54,14 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/health') return Response.json({ ok: true });
-    if (url.pathname === '/api/activity' || (url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/admin/'))) {
-      try { return await directory(env).fetch(await accountRequest(request, request.headers.get('CF-Connecting-IP') || 'unknown')); }
+    if (url.pathname === '/api/activity' || url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/admin/') || url.pathname.startsWith('/api/puzzles/')) {
+      try {
+        const prepared = await accountRequest(request, request.headers.get('CF-Connecting-IP') || 'unknown');
+        if (url.pathname === '/api/auth/me' && request.method === 'GET' && !prepared.headers.get('X-Session-Hash')) {
+          return Response.json({ user: null }, { headers: { 'Cache-Control': 'no-store' } });
+        }
+        return await directory(env).fetch(prepared);
+      }
       catch (error) { return Response.json({ message: errorText(error) }, { status: error instanceof AccountError ? error.status : 503, headers: { 'Cache-Control': 'no-store' } }); }
     }
     if (url.pathname === '/api/rooms' && request.method === 'POST') {

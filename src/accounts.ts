@@ -10,7 +10,7 @@ export function createAccounts(button: HTMLButtonElement, onChange: (user: Accou
     <div id="account-recovery-field" class="form-field hidden"><label for="account-recovery">恢复码</label><input id="account-recovery" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="100" /><p class="form-note">使用注册时保存的恢复码。重设成功后，旧恢复码与所有旧登录状态都会失效。</p></div>
     <div class="form-field"><label id="account-password-label" for="account-password">密码</label><input id="account-password" type="password" autocomplete="current-password" maxlength="128" required /><p id="account-password-note" class="form-note hidden">使用 10～128 个字符，建议使用独立且难以猜测的密码。</p></div>
     <div id="account-confirm-field" class="form-field hidden"><label for="account-confirm">再次输入密码</label><input id="account-confirm" type="password" autocomplete="new-password" maxlength="128" /></div>
-    <p id="account-error" class="form-error" role="alert"></p><button id="account-submit" class="primary full" type="submit">登录 ↗</button><button id="account-forgot" type="button" class="text-button">忘记密码？使用恢复码</button><p id="account-privacy" class="form-note">仅保存用户名、密码的加盐哈希与登录凭证。用户名会显示给对手；无需提供手机号或邮箱。</p></form>
+    <p id="account-error" class="form-error" role="alert"></p><button id="account-submit" class="primary full" type="submit">登录 ↗</button><button id="account-forgot" type="button" class="text-button">忘记密码？使用恢复码</button><p id="account-privacy" class="form-note">用户名会显示给对手。解题进度随账号保存，解开首题后，用户名和累计题数将公开上榜。</p></form>
     <div id="account-profile" class="hidden"><div class="account-avatar" aria-hidden="true">☼</div><p id="account-profile-name"></p><p id="account-created" class="form-note"></p><p class="form-note">账号名在全站唯一。登录后对局使用此名字，游客无法冒用注册身份。</p><button id="account-change-password" class="primary full">修改密码</button><button id="account-logout" class="text-button full">退出登录</button><p id="account-profile-error" class="form-error" role="alert"></p></div>
     <div id="account-save-recovery" class="hidden"><p class="form-note">请保存下面的恢复码。忘记密码时，它是找回账号的凭据；不要发给别人。这个页面关闭后不会再次显示。</p><textarea id="account-issued-code" readonly rows="3" aria-label="账号恢复码"></textarea><a id="account-download" class="primary full" download="光路棋账号恢复码.txt">下载恢复码</a><label class="account-checkbox"><input type="checkbox" id="account-saved" /> 我已妥善保存恢复码</label><button id="account-finish" class="primary full" disabled>完成，开始下棋 ↗</button><p class="form-note">本版未绑定邮箱。如果同时遗失密码和恢复码，将无法找回账号。</p></div>
   </dialog>`;
@@ -81,7 +81,13 @@ export function createAccounts(button: HTMLButtonElement, onChange: (user: Accou
     $<HTMLInputElement>('#account-saved').checked = false; $<HTMLButtonElement>('#account-finish').disabled = true;
   }
   button.onclick = () => {
-    if (location.hostname.endsWith('.github.io')) { location.assign('https://guangluqi.com/?account=1'); return; }
+    if (location.hostname.endsWith('.github.io')) {
+      const url = new URL('https://guangluqi.com/?account=1');
+      const number = new URLSearchParams(location.search).get('p');
+      if (number) url.searchParams.set('p', number);
+      location.assign(url.href);
+      return;
+    }
     if (user) profile(); else showForm('login');
     dialog.showModal();
   };
@@ -113,7 +119,11 @@ export function createAccounts(button: HTMLButtonElement, onChange: (user: Accou
     finally { busy = false; $<HTMLButtonElement>('#account-logout').disabled = false; }
   };
   async function refresh() {
-    try { const result = await request('me'); changed(result.user); }
+    const previous = user;
+    try {
+      const result = await request('me');
+      if (previous === user && !busy) changed(result.user);
+    }
     catch { button.title = '账号服务暂时无法连接，点击重试'; }
   }
   const ready = location.hostname.endsWith('.github.io') ? Promise.resolve() : refresh();
