@@ -1,31 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { challenge, puzzleCount, todayNumber } from '../src/game/challenge';
-import { placeMove, winningPath } from '../src/game/rules';
+import { attempt, challenge, puzzleCount, todayNumber } from '../src/game/challenge';
+import { candidates, immediateWinningMoves } from '../src/game/ai';
+import { key, placeMove, winningPath, type Move } from '../src/game/rules';
 import { activityStats, recordActivity, validEvent, type ActivityEvent } from '../shared/activity';
 import type { AccountStore } from '../shared/accounts';
 
-test('all shared challenges have two red hits but only one legal red victory', () => {
-  const positions = new Set<string>();
+test('each endgame has one distinct winning square, multiple false hits and a real blue threat', () => {
+  const solutions = new Set<string>();
   for (let number = 1; number <= puzzleCount; number++) {
-    const { board, options, orientation } = challenge(number);
-    positions.add(JSON.stringify(board.moves));
+    const { board } = challenge(number);
+    assert.equal(board.turn, 'red');
     assert.equal(board.outcome, null);
-    assert.equal(options.filter(option => option.won).length, 1);
-    for (const { target, won, red, blue } of options) {
-      const { moves, outcome } = placeMove(board, { ...target, side: 'red', orientation });
-      assert.ok(red.length);
-      assert.equal(outcome?.winner, won ? 'red' : 'blue');
-      assert.equal(!!winningPath(moves,'blue'), !won);
-      if (won) {
-        const exit = blue.at(-1)!;
-        assert.ok([0,14].includes(exit.x) || [0,14].includes(exit.y));
-        assert.ok(red.some(m => m.action === 'transmit'));
+    assert.ok(board.moves.length >= 32);
+    const traps = new Set<string>();
+    const wins: Move[] = [];
+    let counter = false;
+    for (const move of candidates(board)) {
+      const { moves, outcome } = placeMove(board, move);
+      if (outcome?.winner === 'red') {
+        wins.push(move);
+        assert.ok(outcome.path.filter(step => step.action === 'reflect').length >= 5);
+        assert.ok(outcome.path.some(step => step.action === 'transmit'));
+        assert.ok(outcome.path.some(step => board.moves.some(m => m.x === step.x && m.y === step.y && m.side === 'blue')));
+        assert.equal(attempt(board, move).kind, 'win');
+      } else if (outcome?.winner === 'blue' && winningPath(moves, 'red')) {
+        traps.add(key(move.x, move.y));
+        assert.equal(attempt(board, move).kind, 'both');
+      } else if (!outcome && !counter) {
+        const result = attempt(board, move);
+        if (result.kind === 'counter') {
+          assert.equal(result.state.outcome?.winner, 'blue');
+          assert.equal(result.state.moves.length, board.moves.length + 2);
+          counter = true;
+        }
       }
     }
+    assert.equal(wins.length, 1, 'puzzle ' + number);
+    assert.deepEqual(immediateWinningMoves(board.moves, 'red'), wins);
+    assert.ok(traps.size >= 2);
+    assert.ok(counter);
+    solutions.add(key(wins[0].x, wins[0].y));
   }
-  assert.equal(positions.size, puzzleCount);
-  assert.equal(challenge(1).options[1].won,true);
+  assert.equal(solutions.size, puzzleCount);
+});
+
+test('the daily puzzle changes at Beijing midnight', () => {
   const midnight = Date.parse('2026-12-24T00:00:00+08:00');
   assert.notEqual(todayNumber(midnight),todayNumber(midnight - 1));
 });

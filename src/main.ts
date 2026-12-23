@@ -23,19 +23,29 @@ $('#app').innerHTML = `
   <main>
     <section id="home" class="home">
       <div class="intro">
-        <div class="challenge-meta"><span id="puzzle-title"></span><span id="puzzle-progress"></span></div>
-        <h1>两格都能击中，<br><span>哪一格能赢？</span></h1>
-        <p class="intro-copy">你执红方，在 A 或 B 放一面 <span id="puzzle-mirror">╱</span> 镜。<br>双方同时击中对方，落子的人输。</p>
+        <div class="challenge-meta"><div><span id="puzzle-title"></span><button id="puzzle-today" class="text-button hidden">回到今天</button></div><span id="puzzle-progress"></span></div>
+        <h1>红方<span>一步杀</span></h1>
+        <p class="intro-copy">只放一面镜子，让红光击中蓝方光源。<br>小心，双方同时命中，落子方输。</p>
       </div>
-      <div class="challenge-field">
-        <canvas id="puzzle-board" role="img" aria-label="光路棋局部棋盘，红光从红方出发，选择 A 或 B 将它引向蓝方"></canvas>
-        <button id="target-A" class="target" aria-label="在棋盘 A 处落镜">A</button>
-        <button id="target-B" class="target" aria-label="在棋盘 B 处落镜">B</button>
-      </div>
+      <div id="puzzle-board" class="challenge-field" role="application" tabindex="0" aria-label="光路棋 13 行 13 列。点击空格或用方向键选格，R 切换朝向，回车落镜"></div>
       <div class="challenge-actions">
-        <div class="choices"><button id="place-A" aria-pressed="false">放在 A</button><button id="place-B" aria-pressed="false">放在 B</button></div>
+        <div class="puzzle-controls" id="puzzle-controls">
+          <button id="puzzle-slash" class="orientation active" aria-pressed="true"><span>╱</span><small>正斜镜</small></button>
+          <button id="puzzle-backslash" class="orientation" aria-pressed="false"><span>╲</span><small>反斜镜</small></button>
+          <button id="puzzle-confirm" class="primary" disabled>确认落子</button>
+        </div>
+        <div class="puzzle-controls hidden" id="puzzle-review">
+          <button id="puzzle-replay" class="orientation">重播光路</button>
+          <button id="puzzle-swap" class="orientation">看红光</button>
+          <button id="puzzle-retry" class="primary">再试一次</button>
+        </div>
         <p id="puzzle-result" role="status"></p>
-        <div class="puzzle-links"><button id="puzzle-share" class="text-button">分享这道题 ↗</button><button id="quick-start" class="hidden">来一局入门人机</button><button id="puzzle-next" class="text-button">换一题 →</button></div>
+        <div class="puzzle-links">
+          <button id="puzzle-hint" class="text-button">给点提示</button>
+          <button id="puzzle-share" class="text-button">分享本题 ↗</button>
+          <button id="quick-start" class="hidden">来一局入门人机</button>
+          <button id="puzzle-next" class="text-button">换一题 →</button>
+        </div>
       </div>
       <div class="game-modes">
         <div class="mode-cards">
@@ -525,9 +535,9 @@ document.addEventListener('visibilitychange', () => {
 });
 $('#home-back').onclick = () => {
   stopAI(); closeConnection(); stopReplay(); playVisible = false;
-  $('#quick-start').classList.toggle('hidden', !!localStorage.getItem('lightpath-ai') || !document.querySelector('.choices [aria-pressed=true]'));
+  $('#quick-start').classList.add('hidden');
   addResume();
-  $('#play').classList.add('hidden'); $('#home').classList.remove('hidden'); history.replaceState(null, '', sitePath);
+  $('#play').classList.add('hidden'); $('#home').classList.remove('hidden'); history.replaceState(null, '', puzzleURL());
 };
 $('#rules-open').onclick = () => ($('#rules-dialog') as HTMLDialogElement).showModal();
 $('#rules-close').onclick = () => ($('#rules-dialog') as HTMLDialogElement).close();
@@ -588,7 +598,7 @@ $('#metrics-switch').onclick = () => {
   showTrackingChoice();
 };
 showTrackingChoice();
-mountChallenge(toast);
+const puzzleURL = mountChallenge(toast, sitePath);
 track('visit');
 void initialize();
 update();

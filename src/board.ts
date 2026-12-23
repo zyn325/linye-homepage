@@ -26,7 +26,7 @@ export function createBoard(parent: HTMLElement, onSelect: (x: number, y: number
   const g = canvas.getContext('2d')!;
   g.scale(2,2);
   g.lineCap = 'round';
-  g.font = '12px sans-serif';
+  g.font = '14px sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   let hover: BoardView['selected'] = null;
@@ -162,15 +162,21 @@ export function createBoard(parent: HTMLElement, onSelect: (x: number, y: number
     for (const side of ['red', 'blue'] as Side[]) {
       const p = center(SOURCES[side].x, SOURCES[side].y);
       const color = COLORS[side];
-      fill(color, 0.15);
-      g.fillRect(p.x - 19, p.y - 19, 38, 38);
-      stroke(2, color);
+      const glow = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, 23);
+      glow.addColorStop(0, color + '99');
+      glow.addColorStop(1, color + '00');
+      g.globalAlpha = 1;
+      g.fillStyle = glow;
+      dot(p.x, p.y, 23);
+      fill(side === 'red' ? '#ffdfcb' : '#ddf5ff');
+      dot(p.x, p.y, 3.5);
+      stroke(2.5, color);
       g.beginPath();
       g.arc(p.x, p.y, 6, 0, Math.PI * 2);
       g.stroke();
       for (let i = 0; i < 8; i++) {
         const angle = i * Math.PI / 4;
-        line(p.x + Math.cos(angle) * 10, p.y + Math.sin(angle) * 10, p.x + Math.cos(angle) * 14, p.y + Math.sin(angle) * 14);
+        line(p.x + Math.cos(angle) * 10, p.y + Math.sin(angle) * 10, p.x + Math.cos(angle) * 15, p.y + Math.sin(angle) * 15);
       }
       stroke(5, '#b9c3bc');
       if (side === 'red') {
