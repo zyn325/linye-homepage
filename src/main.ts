@@ -1,10 +1,12 @@
+/// <reference types="vite/client" />
 import { mountChallenge } from './challenge';
 import { randomId, track } from './activity';
 import './style.css';
 import './play.css';
+import AIWorker from './game/ai.worker?worker&inline';
 import { mountAdmin } from './admin';
 import { createAccounts, type AccountUser } from './accounts';
-import type { BoardView } from './board';
+import { createBoard, type BoardView } from './board';
 import { difficultyNames, parseDifficulty, type Difficulty } from './game/ai';
 import { lessons, lessonState } from './game/tutorial';
 import { invitationCode } from './game/invitation';
@@ -85,7 +87,6 @@ let playVisible = false;
 let toastTimer = 0;
 let connectionAction: Record<string, unknown> | null = null;
 let board: { update(view: BoardView): void } | null = null;
-let boardLoading = false;
 let lessonIndex = 0;
 let lessonSolved = false;
 let replayIndex = -1;
@@ -167,7 +168,7 @@ function beginAI() {
   thinking = true;
   update();
   const requestId = generation;
-  worker = new Worker(new URL('./game/ai.worker.ts', import.meta.url), { type: 'module' });
+  worker = new AIWorker();
   worker.onmessage = event => {
     if (event.data.requestId !== generation) return;
     const move = event.data.move;
@@ -265,14 +266,7 @@ function showPlay() {
   playVisible = true;
   $('#home').classList.add('hidden');
   $('#play').classList.remove('hidden');
-  if (!board && !boardLoading) {
-    boardLoading = true;
-    import('./board').then(({ createBoard }) => {
-      board = createBoard($('#board'), (x, y) => { selected = { x, y }; update(); });
-      update();
-    }).catch(() => { boardLoading = false; toast('棋盘加载失败，请刷新后重试'); });
-  }
-  window.dispatchEvent(new Event('resize'));
+  board ??= createBoard($('#board'), (x, y) => { selected = { x, y }; update(); });
 }
 function update() {
   const tutorial = mode === 'tutorial';
@@ -381,8 +375,7 @@ function openSetup(next: 'ai' | 'friend', code = '') {
   $('#start-game').removeAttribute('disabled');
   ($('#setup') as HTMLDialogElement).showModal();
 }
-$('#quick-start').onclick = async () => {
-  await accounts.ready;
+$('#quick-start').onclick = () => {
   if (localStorage.getItem('lightpath-ai')) {
     openSetup('ai');
     return;
@@ -403,7 +396,7 @@ $('#setup-form').addEventListener('submit', event => {
   $('#start-game').click();
 });
 $('#start-game').onclick = async () => {
-  await accounts.ready;
+  if (setupMode === 'friend') await accounts.ready;
   nickname = accountUser?.username || $<HTMLInputElement>('#nickname').value.trim() || '旅光者';
   if (!accountUser) localStorage.setItem('lightpath-guest-name', nickname);
   localStorage.setItem('lightpath-name', nickname);
@@ -569,13 +562,13 @@ function addResume() {
   }
 }
 async function initialize() {
+if (!invite && !location.pathname.startsWith('/admin')) addResume();
 await accounts.ready;
+if (playVisible) return;
 if (location.pathname.replace(/\/$/, '') === '/admin') { adminPage.show(); return; }
 if (invite) {
   if (sessionStorage.getItem('lightpath-room') === invite.toUpperCase()) connect({ type: 'join', code: invite, name: nickname, token: token() });
   else openSetup('friend', invite);
-} else {
-  addResume();
 }
 if (!invite && new URLSearchParams(location.search).get('mode') === 'friend') openSetup('friend');
 if (new URLSearchParams(location.search).get('account') === '1') accounts.open();
