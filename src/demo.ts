@@ -24,7 +24,8 @@ export function mountDemo(toast: (message: string) => void) {
   demo.innerHTML = '<div class="intro">' +
     '<div class="challenge-meta">新手试玩 · 免注册<button class="text-button" id="demo-skip"></button></div>' +
     '<h1 aria-live="polite"></h1><p class="intro-copy"></p></div>' +
-    '<div class="challenge-field" id="demo-board" aria-label="新手演示棋盘"></div>' +
+    '<div class="challenge-field" id="demo-board" aria-label="新手演示棋盘">' +
+    '<button id="demo-target" aria-label="在金框放镜" hidden></button></div>' +
     '<div class="challenge-actions"><div class="puzzle-controls">' +
     '<button class="orientation hidden" id="practice-slash" aria-label="正斜镜">╱</button>' +
     '<button class="orientation hidden" id="practice-backslash" aria-label="反斜镜">╲</button>' +
@@ -36,6 +37,8 @@ export function mountDemo(toast: (message: string) => void) {
     '<button class="text-button" id="demo-original"></button></div></div>';
   home.prepend(demo);
   const action = demo.querySelector<HTMLButtonElement>('#demo-action')!;
+  const marker = demo.querySelector<HTMLButtonElement>('#demo-target')!;
+  marker.onclick = () => action.click();
   const beam = demo.querySelector<HTMLButtonElement>('#demo-beam')!;
   const repeat = demo.querySelector<HTMLButtonElement>('#demo-repeat')!;
   const original = demo.querySelector<HTMLButtonElement>('#demo-original')!;
@@ -67,11 +70,13 @@ export function mountDemo(toast: (message: string) => void) {
     deflected.push({ x, y, direction });
   }
   let timer = 0;
+  let returnTimer = 0;
   let stage = 0;
   let showingReturn = false;
   const board = createBoard(demo.querySelector('#demo-board')!, (x, y) => {
     if (stage === 4) {
       selection = { x, y };
+      track('select');
       preview();
       return;
     }
@@ -90,7 +95,7 @@ export function mountDemo(toast: (message: string) => void) {
     action.disabled = !valid;
     action.textContent = selection ? `落镜 (${selection.x}, ${selection.y})` : '先选空格';
     copy.innerHTML = selection && !valid ? '这面镜子会和红镜连成直线。<br>试试另一种朝向。'
-      : '只放一面红镜，从右边或下方击中蓝方。<br>点空格选位置，再选镜面朝向。';
+      : '让红光从右边或下方击中蓝方。<br>点空格，选镜面朝向，再点「落镜」。';
     board.update({ state: practice, selected: selection, orientation, side: 'red', interactive: true, showRays: false });
   }
 
@@ -115,13 +120,16 @@ export function mountDemo(toast: (message: string) => void) {
 
   function draw(state: typeof first, side: Side, path?: RayStep[], highlight?: Move) {
     clearTimeout(timer);
-    let limit = matchMedia('(prefers-reduced-motion: reduce)').matches ? path?.length : 1;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let limit = reduced ? path?.length : 1;
     function paint() {
       board.update({ state, side: 'red', selected: null, orientation: highlight?.orientation ?? '/',
         interactive: !!highlight, highlight, showRays: !!path, raySide: side, rayPath: path, rayLimit: limit });
       if (path && limit && limit < path.length) {
         limit++;
         timer = window.setTimeout(paint, 50);
+      } else if (stage === 1 && !reduced) {
+        returnTimer = window.setTimeout(() => show(2), 900);
       }
     }
     paint();
@@ -129,7 +137,17 @@ export function mountDemo(toast: (message: string) => void) {
 
   function show(step: number) {
     clearTimeout(timer);
+    clearTimeout(returnTimer);
     stage = step;
+    marker.hidden = step !== 0 && step !== 2;
+    if (!marker.hidden) {
+      const cell = step === 0 ? target : block;
+      const position = board.position(cell.x, cell.y);
+      marker.style.left = position.left;
+      marker.style.top = position.top;
+      marker.textContent = cell.orientation === '/' ? '╱' : '╲';
+      marker.setAttribute('aria-label', step === 0 ? '在金框放镜' : '换个开局，挡住蓝光');
+    }
     action.disabled = false;
     const numbered = new URLSearchParams(location.search).has('p');
     original.textContent = numbered ? '挑战原题 →' : '每日一题 →';
@@ -145,19 +163,19 @@ export function mountDemo(toast: (message: string) => void) {
     skip.hidden = !original.hidden;
     if (step === 0) {
       title.innerHTML = '打中蓝方，<span>就赢了？</span>';
-      copy.innerHTML = '你执红方。镜子能让光转弯。<br>点金框放一面镜子，把红光引向蓝方。';
-      action.textContent = '在金框放一面 ╱ 镜';
-      draw(first, 'red', redPath.slice(0, redPath.findIndex(p => p.x === target.x && p.y === target.y)), target);
+      copy.innerHTML = '你是红方，点亮起的金框放镜。<br>红光会拐弯，打中蓝方光源。';
+      action.textContent = '放下镜子，看看谁赢';
+      draw(first, 'red', redPath.slice(0, redPath.findIndex(p => p.x === target.x && p.y === target.y) + 1), target);
     } else if (step === 1) {
       title.innerHTML = '红光<span>打中了！</span>';
-      copy.innerHTML = '但这面镜子，蓝光也能用。<br>沿着红线倒着走，会打到谁？';
+      copy.innerHTML = '蓝光也能用这面镜子。<br>沿着红线倒着走，会打到谁？';
       action.textContent = '看看蓝光怎么走';
       draw(lost, 'red', redPath);
       track('demo');
     } else if (step === 2) {
-      title.innerHTML = '双方命中，<span>你输了</span>';
-      copy.innerHTML = '双方同时命中，最后落子的人输。<br>换个开局，把 (3, 11) 的红镜放到金框。';
-      action.textContent = '换个摆法，再放同一面镜子';
+      title.innerHTML = '蓝光反杀，<span>你输了</span>';
+      copy.innerHTML = '双方同时命中，最后放镜的人输。<br>换个开局，把左上角的红镜移到金框。';
+      action.textContent = '移好红镜，再试一次';
       draw(lost, 'blue', lost.outcome!.path, block);
     } else if (step === 3) {
       title.innerHTML = '这次，<span>你赢了！</span>';
@@ -190,6 +208,7 @@ export function mountDemo(toast: (message: string) => void) {
   function close() {
     if (!home.classList.contains('show-demo')) return;
     clearTimeout(timer);
+    clearTimeout(returnTimer);
     home.classList.remove('show-demo');
     demo.classList.add('hidden');
     localStorage.setItem(seen, '1');

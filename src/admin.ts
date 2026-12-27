@@ -1,9 +1,10 @@
 import type { ActivityStats } from '../shared/activity';
 import type { AdminStats, AdminPlayers } from '../shared/accounts';
+import { excludeBrowser } from './activity';
 export function mountAdmin(openLogin: () => void) {
   const host = document.createElement('section'); host.id = 'admin-page'; host.className = 'admin-page hidden';
   host.innerHTML = `<div class="admin-heading"><div><p class="eyebrow">制作者专属</p><h1>看看，有多少人来了。</h1></div><button id="admin-refresh" class="text-button">刷新数据 ↻</button></div>
-  <p class="form-note">按北京时间更新 · 游玩数据包含游客</p><p id="admin-error" class="form-error" role="alert"></p><button id="admin-login" class="primary hidden">登录制作者账号</button>
+  <p class="form-note">按北京时间更新 · 游玩数据包含游客，已排除制作者账号</p><p id="admin-error" class="form-error" role="alert"></p><button id="admin-login" class="primary hidden">登录制作者账号</button>
   <div id="admin-data" class="hidden">
   <section class="activity">
     <div class="admin-chart-heading"><h2>实际游玩</h2><select id="activity-range" aria-label="统计时段"><option value="week">近 7 天</option><option value="today">今天</option></select></div>
@@ -12,10 +13,10 @@ export function mountAdmin(openLogin: () => void) {
     <p id="activity-speed" class="form-note"></p>
     <p id="activity-return"></p>
     <div class="admin-daily channel-data"><h3>从哪里来 · 近 7 天首次来源</h3>
-    <table><thead><tr><th>渠道</th><th>访问</th><th>试玩</th><th>完成试玩</th><th>尝试练习</th><th>通过练习</th><th>落子</th><th>完赛</th><th>点登录</th><th>答题</th><th>解开</th><th>≥2题</th></tr></thead><tbody id="activity-channels"></tbody></table></div>
+    <table><thead><tr><th>渠道</th><th>访问</th><th>试玩</th><th>完成试玩</th><th>练习选格</th><th>提交练习</th><th>通过练习</th><th>落子</th><th>完赛</th><th>点登录</th><th>答题</th><th>解开</th><th>≥2题</th></tr></thead><tbody id="activity-channels"></tbody></table></div>
     <details class="admin-daily"><summary>查看每日游玩</summary><table><thead><tr><th>日期</th><th>访问</th><th>答题</th><th>落子</th><th>游客</th><th>完赛</th></tr></thead><tbody id="activity-days"></tbody></table></details>
     <p class="form-note">北京时间，按浏览器去重估算。试玩按新手演示首次放镜计算，完成试玩指走到获胜示例。练习指免注册的四镜题，答题指登录后的正式残局。点登录指从残局点击登录挑战，≥2题指解开至少两道不同的题。游客指曾以游客身份落子的浏览器。正式对局亲手落镜才计入游玩，完赛包含认输与和棋。同局两位好友算一局。关闭统计、离线或切换设备会影响结果。仅统计升级后的活动。</p>
-  </section><h2>账号注册</h2><div class="admin-metrics"><article><span>总注册人数</span><strong id="admin-total">—</strong></article><article><span>今日新增</span><strong id="admin-today">—</strong></article><article><span>近 7 天新增</span><strong id="admin-week">—</strong></article></div>
+  </section><h2>账号注册</h2><p class="form-note" id="admin-others"></p><div class="admin-metrics"><article><span>总账号数（含制作者）</span><strong id="admin-total">—</strong></article><article><span>今日新增</span><strong id="admin-today">—</strong></article><article><span>近 7 天新增</span><strong id="admin-week">—</strong></article></div>
   <div class="admin-chart-heading"><h2>近 30 天注册趋势</h2><span>包含今天</span></div><div id="admin-chart" role="img" aria-label="近30天每日注册人数"></div><p id="admin-empty" class="form-note hidden">这段时间还没有新注册，发布视频后再来看看。</p>
   <details class="admin-daily"><summary>查看每日明细</summary><table><thead><tr><th>日期</th><th>新增人数</th></tr></thead><tbody id="admin-daily"></tbody></table></details>
   <section class="admin-players"><h2>注册玩家</h2><p class="form-note">玩家 ID 是账号的唯一编号。注册时间按北京时间显示。</p><table><thead><tr><th>用户名</th><th>玩家 ID</th><th>注册时间</th></tr></thead><tbody id="admin-players"></tbody></table><p id="admin-players-empty" class="form-note hidden">还没有注册玩家。</p><button id="admin-more" class="text-button hidden">加载更多玩家</button></section>
@@ -43,6 +44,7 @@ export function mountAdmin(openLogin: () => void) {
     return data;
   }
   function render(stats: AdminStats) {
+    $('#admin-others').textContent = '除制作者外共 ' + Math.max(0, stats.total - 1) + ' 个账号，可能包含测试账号。';
     $('#admin-total').textContent = String(stats.total); $('#admin-today').textContent = String(stats.today); $('#admin-week').textContent = String(stats.last7Days);
     const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', '0 0 960 240');
     const peak = Math.max(1, ...stats.daily.map(day => day.count));
@@ -74,7 +76,7 @@ export function mountAdmin(openLogin: () => void) {
         ? `首屏加载超过 5 秒的有 ${stats.slow} / ${stats.timed}（${Math.round(100 * stats.slow / stats.timed)}%）。按浏览器首次成功上报的前台加载计，提前离开的访客无法统计。`
         : '等待首屏加载数据';
       const metrics = {
-        '访问': stats.visits, '开始试玩': stats.demos, '完成试玩': stats.learned, '尝试练习': stats.practiced, '通过练习': stats.cleared,
+        '访问': stats.visits, '开始试玩': stats.demos, '完成试玩': stats.learned, '练习选格': stats.selected, '提交练习': stats.practiced, '通过练习': stats.cleared,
         '实际落子': stats.players, '其中游客': stats.guests, '完成对局': stats.completed, '至少玩两局': stats.repeat, '分享或复制': stats.shares,
         '人机局数': stats.ai, '好友局数': stats.friend, '尝试答题': stats.tried, '解开题目': stats.solved, '解开至少两题': stats.multi
       };
@@ -98,7 +100,7 @@ export function mountAdmin(openLogin: () => void) {
       }
       return row;
     }
-    $('#activity-channels').replaceChildren(...data.channels.map(s => tableRow([s.label,s.visits,s.demos,s.learned,s.practiced,s.cleared,s.players,s.completed,s.gates,s.tried,s.solved,s.multi])));
+    $('#activity-channels').replaceChildren(...data.channels.map(s => tableRow([s.label,s.visits,s.demos,s.learned,s.selected,s.practiced,s.cleared,s.players,s.completed,s.gates,s.tried,s.solved,s.multi])));
     $('#activity-days').replaceChildren(...data.days.slice().reverse().map(s => tableRow([s.date,s.visits,s.tried,s.players,s.guests,s.completed])));
   }
   async function refresh() {
@@ -113,10 +115,13 @@ export function mountAdmin(openLogin: () => void) {
       $('.activity').classList.add('loading');
       $('#activity-notice').textContent = '正在获取游玩数据…';
       try {
+        const synced = await excludeBrowser();
         const activity = await request<ActivityStats>('/api/admin/activity');
         if (ticket !== generation || !visible) return;
         renderActivity(activity);
-        $('#activity-notice').textContent = '';
+        $('#activity-notice').textContent = synced
+          ? `近 7 天另排除了 ${activity.excluded} 个已识别的制作者浏览器。其他设备或应用内的游客访问仍可能计入。`
+          : '本浏览器的历史访问排除失败，请刷新重试。';
         $('.activity').classList.remove('loading');
       } catch {
         if (ticket === generation && visible) $('#activity-notice').textContent = '游玩数据暂时不可用，请刷新重试。';

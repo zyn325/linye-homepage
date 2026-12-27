@@ -206,6 +206,10 @@ export function createBoard(parent: HTMLElement, onSelect: (x: number, y: number
     if (performance.now() - flashAt < 420) frame = requestAnimationFrame(animate);
   }
   return {
+    position(x: number, y: number) {
+      const point = center(x, y);
+      return { left: `${100 * point.x / DIM}%`, top: `${100 * point.y / DIM}%` };
+    },
     update(next: BoardView) {
       view = next;
       const last = view.state.moves.at(-1);

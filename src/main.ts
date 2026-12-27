@@ -2,7 +2,7 @@
 import { mountDemo } from './demo';
 import { mountChallenge } from './challenge';
 import { rankedAttempts } from './game/challenge';
-import { randomId, track } from './activity';
+import { creatorBrowser, excludeBrowser, randomId, rememberCreator, resumeTracking, track } from './activity';
 import './style.css';
 import './play.css';
 import AIWorker from './game/ai.worker?worker&inline';
@@ -152,6 +152,11 @@ function difficultyNote() {
 function syncAccount(user: AccountUser | null) {
   const changedIdentity = (accountUser?.id ?? null) !== (user?.id ?? null);
   accountUser = user;
+  if (user?.isAdmin) {
+    rememberCreator();
+    if (!location.pathname.startsWith('/admin')) void excludeBrowser();
+  }
+  showTrackingChoice();
   puzzles.setUser(user);
   $('#admin-link').classList.toggle('hidden', !user?.isAdmin);
   if (typeof adminPage !== 'undefined' && location.pathname.replace(/\/$/, '') === '/admin') void adminPage.refresh();
@@ -654,11 +659,18 @@ update();
 }
 window.addEventListener('popstate', () => { if (location.pathname.replace(/\/$/, '') === '/admin') adminPage.show(); else { adminPage.hide(); $('#home').classList.remove('hidden'); } });
 function showTrackingChoice() {
-  $('#metrics-switch').textContent = localStorage.getItem('lightpath-optout') === '1'
+  const button = $<HTMLButtonElement>('#metrics-switch');
+  button.disabled = !!accountUser?.isAdmin;
+  if (button.disabled) button.textContent = '本浏览器已排除 · 退出后仍生效';
+  else if (creatorBrowser()) button.textContent = '本浏览器已排除 · 恢复匿名统计';
+  else button.textContent = localStorage.getItem('lightpath-optout') === '1'
     ? '匿名游玩统计已关闭 · 开启' : '按浏览器匿名统计游玩 · 关闭';
 }
 $('#metrics-switch').onclick = () => {
-  if (localStorage.getItem('lightpath-optout') === '1') localStorage.removeItem('lightpath-optout');
+  if (creatorBrowser() || localStorage.getItem('lightpath-optout') === '1') {
+    localStorage.removeItem('lightpath-optout');
+    resumeTracking();
+  }
   else {
     localStorage.setItem('lightpath-optout', '1');
     localStorage.removeItem('lightpath-visitor');

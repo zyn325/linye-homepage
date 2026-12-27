@@ -7,7 +7,8 @@ function fixture(admin: { username?: string; createdBefore?: number } = {}) {
     async put(key, value) { data.set(key, structuredClone(value)); }, async delete(key) { data.delete(key); }, async list<T>({ prefix, startAfter, limit }: { prefix: string; startAfter?: string; limit: number }) { return new Map([...data.entries()].filter(([key]) => key.startsWith(prefix) && (!startAfter || key > startAfter)).sort(([a], [b]) => a < b ? -1 : 1).slice(0, limit).map(([key, value]) => [key, structuredClone(value) as T])); } };
   const service = new AccountService(store, () => now, admin);
   async function call(action: string, body?: unknown, cookie = '', ip = 'test') {
-    const request = new Request('https://guangluqi.com/api/' + (action.startsWith('puzzles/') ? action : 'auth/' + action), { method: body === undefined ? 'GET' : 'POST',
+    const path = action.includes('/') || action === 'activity' ? action : 'auth/' + action;
+    const request = new Request('https://guangluqi.com/api/' + path, { method: body === undefined ? 'GET' : 'POST',
       headers: { Origin: 'https://guangluqi.com', 'Content-Type': 'application/json', Cookie: cookie }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     return service.handle(await accountRequest(request, ip));
   }
@@ -95,6 +96,35 @@ test('admin is pinned to an existing account; guests, players and late name clai
   const impostor = await late.call('register', { username: '作者大大', password, isAdmin: true });
   assert.equal((await late.stats(cookieFrom(impostor))).status, 403);
 });
+test('only the creator can exclude a browser, including its guest history and late reports', async () => {
+  const f = fixture({ username: '作者大大', createdBefore: Date.now() + 1000 });
+  const owner = cookieFrom(await f.call('register', { username: '作者大大', password }));
+  const player = cookieFrom(await f.call('register', { username: '路过玩家', password }));
+  const visitor = 'a'.repeat(32);
+  const move = { visitor, event: 'move', mode: 'friend', game: 'c'.repeat(32), source: 'biliVideo' };
+  const stats = async () => (await f.call('admin/activity', undefined, owner)).json();
+  await f.call('activity', move);
+  await f.call('activity', { ...move, visitor: 'b'.repeat(32), source: 'biliPost' });
+  f.advance(86400_000);
+  await f.call('activity', move);
+  assert.equal((await f.call('admin/exclude-browser', { visitor }, player)).status, 403);
+  assert.equal((await f.call('admin/exclude-browser', { visitor: 'bad' }, owner)).status, 400);
+  assert.equal((await stats()).week.visits, 2);
+  assert.equal((await f.call('admin/exclude-browser', { visitor }, owner)).status, 200);
+  await f.call('activity', { ...move, event: 'finish' });
+  const result = await stats();
+  assert.equal(result.excluded, 1);
+  assert.equal(result.week.visits, 1);
+  assert.equal(result.week.friend, 1);
+  assert.equal(result.week.completed, 0);
+  assert.equal(result.days.at(-1).returned, 0);
+  assert.equal(result.days.at(-2).players, 1);
+  assert.equal(result.channels.find((s: {label: string}) => s.label === 'B 站 · 视频').visits, 0);
+  f.advance(7 * 86400_000);
+  await f.call('activity', move);
+  assert.equal((await stats()).week.visits, 1);
+});
+
 test('stats backfill old users, exclude non-account records, invalidate on registration and respect Beijing midnight', async () => {
   const f = fixture({ username: '作者大大', createdBefore: Date.now() + 1000 });
   const owner = await f.call('register', { username: '作者大大', password }), cookie = cookieFrom(owner);

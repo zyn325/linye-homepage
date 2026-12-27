@@ -1,6 +1,6 @@
 import { challenge, practiceOnly, puzzleCount, type PuzzleStatus } from '../src/game/challenge';
 import { legalMove, placeMove, type Move } from '../src/game/rules';
-import { activityStats, recordActivity, validEvent } from './activity';
+import { activityStats, excludeCreator, recordActivity, validEvent, validVisitor } from './activity';
 export interface AccountUser { id: string; username: string; createdAt: number; isAdmin?: boolean; solved?: number[]; puzzleStatus?: Record<number, PuzzleStatus> }
 interface PuzzleRecord extends PuzzleStatus {
   retries?: Record<string, string>;
@@ -272,6 +272,13 @@ export class AccountService {
     try { body = JSON.parse(text); if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error(); }
     catch { throw new AccountError('请求格式不正确'); }
     const ip = request.headers.get('X-Client-IP') || 'unknown';
+    if (path === '/api/admin/exclude-browser') {
+      const identity = await this.session(request);
+      if (!identity || !await this.isAdmin(identity)) throw new AccountError('仅限制作者访问', 403);
+      if (!validVisitor(body.visitor)) throw new AccountError('浏览器编号无效');
+      await excludeCreator(this.store, this.now(), body.visitor);
+      return this.json({ ok: true });
+    }
     if (path === '/api/activity') {
       if (!validEvent(body)) throw new AccountError('统计事件无效');
       await this.rate('activity:' + ip, 180, 60_000);

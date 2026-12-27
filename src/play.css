@@ -174,6 +174,36 @@ footer { align-items:center; }
 #demo h1 { font-size:clamp(29px,3.3vw,49px); }
 #demo .challenge-meta button, #open-demo { color:var(--accent); }
 #demo .challenge-field { cursor:pointer; }
+#demo-board { position:relative; }
+#demo-target {
+  position:absolute;
+  transform:translate(-50%, -50%);
+  width:max(44px, 7%);
+  aspect-ratio:1;
+  padding:0;
+  border:0;
+  background:transparent;
+  color:#192327;
+  font-size:clamp(16px, 2.4vw, 24px);
+  touch-action:manipulation;
+  isolation:isolate;
+}
+#demo-target::before {
+  content:"";
+  position:absolute;
+  inset:12%;
+  border-radius:5px;
+  background:var(--accent);
+  box-shadow:0 0 16px #ffd88e80;
+  z-index:-1;
+}
+@media (prefers-reduced-motion:no-preference) {
+  #demo-target::before { animation:mirror-pulse 1.6s ease-out 3; }
+  @keyframes mirror-pulse {
+    from { box-shadow:0 0 0 0 #ffd88ec0; }
+    to { box-shadow:0 0 0 12px #ffd88e00; }
+  }
+}
 #demo .intro-copy { min-height:4em; }
 #demo .puzzle-links { min-height:44px; gap:12px; }
 #ray-switch { display:block; color:var(--accent); font-size:13px; min-height:40px; }

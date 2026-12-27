@@ -77,7 +77,7 @@ test('activity deduplicates both seats, retries, returning guests and expires a 
   await recordActivity(store,now-1,event,true);
   await recordActivity(store,now-1,{...event,event:'visit',slow:true},true);
   await recordActivity(store,now,{...event,event:'visit',slow:false},true);
-  for (const action of ['demo', 'demo', 'learned', 'practice', 'cleared', 'cleared'] as const) {
+  for (const action of ['demo', 'demo', 'learned', 'select', 'select', 'practice', 'cleared', 'cleared'] as const) {
     const sample = { ...event, event: action };
     assert.equal(validEvent(sample), true);
     await recordActivity(store,now-1,sample,true);
@@ -91,7 +91,7 @@ test('activity deduplicates both seats, retries, returning guests and expires a 
   for (let i=0;i<2;i++) await recordActivity(store,now,{...event,event:'finish'},false);
   await recordActivity(store,now,{...event,source:'direct',mode:'ai',game:'2'.repeat(32)},false);
   const {week,days,channels} = await activityStats(store,now);
-  assert.deepEqual(week,{timed:1,slow:1,practiced:1,cleared:1,demos:1,learned:1,gates:1,multi:1,visits:2,tried:1,solved:1,shares:0,players:2,guests:1,completed:1,repeat:1,ai:1,friend:1});
+  assert.deepEqual(week,{timed:1,slow:1,selected:1,practiced:1,cleared:1,demos:1,learned:1,gates:1,multi:1,visits:2,tried:1,solved:1,shares:0,players:2,guests:1,completed:1,repeat:1,ai:1,friend:1});
   assert.equal(days.at(-1)?.slow,0);
   assert.equal(days.at(-1)?.returned,1);
   assert.equal(channels.find(c => c.label === 'B 站')?.players,1);
