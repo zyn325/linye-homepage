@@ -2,6 +2,7 @@ import type { AccountStore } from './accounts';
 
 export const sources = {
   direct: '直接访问 / 其他', bili: 'B 站', biliVideo: 'B 站 · 视频', biliPost: 'B 站 · 四镜动态',
+  biliPuzzle: 'B 站 · 四镜视频',
   practice: '练习分享', share: '题目分享', friend: '好友邀请', douyin: '抖音', xhs: '小红书'
 };
 type Source = keyof typeof sources;

@@ -1,6 +1,12 @@
 import { beijingDay, sources, type ActivityEvent } from '../shared/activity';
 
 const params = new URLSearchParams(location.search);
+// Expand the short address printed in the video before the demo reads the URL.
+if (location.pathname === '/4' || location.pathname === '/4/') {
+  params.set('practice', '1');
+  params.set('src', 'biliPuzzle');
+  history.replaceState(null, '', '/?' + params + location.hash);
+}
 let tag = params.get('src') || '';
 if (tag === 'bili') {
   if (params.get('p') === '1') tag = 'biliVideo';
